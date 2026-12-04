@@ -336,12 +336,31 @@ def weekly_awards(players):
     return awards
 
 
-def build_weekly_image(start_ts, end_ts, snapshot_elos, period):
-    """Blocking: collects the week's data and renders it as PNG bytes."""
+def apply_award_streaks(awards, previous_streaks):
+    """Adds how many periods in a row each winner has held the award.
+
+    Returns (awards with a streak element, streaks to save for the next summary).
+    """
+    previous_streaks = previous_streaks or {}
+    result, streaks = [], {}
+    for label, nick, value, color, icon in awards:
+        last = previous_streaks.get(label) or {}
+        streak = last.get("streak", 0) + 1 if last.get("nick") == nick else 1
+        streaks[label] = {"nick": nick, "streak": streak}
+        result.append((label, nick, value, color, icon, streak))
+    return result, streaks
+
+
+def build_weekly_image(start_ts, end_ts, snapshot_elos, period, previous_streaks=None):
+    """Blocking: collects the period's data and renders it.
+
+    Returns (PNG bytes, award streaks to save if this summary is the official one).
+    """
     from faceit.weekly_card import render_weekly
 
     players = collect_weekly_players(start_ts, end_ts, snapshot_elos)
-    return render_weekly({"period": period, "players": players, "awards": weekly_awards(players)})
+    awards, streaks = apply_award_streaks(weekly_awards(players), previous_streaks)
+    return render_weekly({"period": period, "players": players, "awards": awards}), streaks
 
 
 async def generate_weekly_summary(client, channel_id=None, guild=None, *, previous_weeks=0):
@@ -361,7 +380,10 @@ async def generate_weekly_summary(client, channel_id=None, guild=None, *, previo
         hour=0, minute=0, second=0, microsecond=0,
     )
     period = format_period(start_dt, end_dt)
-    return await asyncio.to_thread(build_weekly_image, start_dt.timestamp(), end_dt.timestamp(), snapshot_elos, period)
+    # a preview: streaks are shown as they would be after this summary, but not saved
+    png, _ = await asyncio.to_thread(build_weekly_image, start_dt.timestamp(), end_dt.timestamp(), snapshot_elos,
+                                     period, weekly_stats.get("award_streaks"))
+    return png
 
 
 async def run_weekly_summary_if_due(client, today=None):
@@ -410,7 +432,8 @@ async def run_weekly_summary_if_due(client, today=None):
 
     period = format_period(start_dt, adjusted)
     try:
-        png = await asyncio.to_thread(build_weekly_image, start_ts, end_ts, snapshot_elos, period)
+        png, award_streaks = await asyncio.to_thread(build_weekly_image, start_ts, end_ts, snapshot_elos, period,
+                                                     weekly_stats.get("award_streaks"))
         await channel.send(file=discord.File(io.BytesIO(png), filename="tygodniowka.png"))
     except Exception:
         logger.exception("Weekly summary failed")
@@ -425,6 +448,7 @@ async def run_weekly_summary_if_due(client, today=None):
                 new_snapshot[nick] = elo
 
     weekly_stats["stats"] = new_snapshot
+    weekly_stats["award_streaks"] = award_streaks
     # Save date corresponding to the adjusted (local) date boundary
     weekly_stats["date"] = adjusted_date_str
     weekly_stats["last_run_date"] = adjusted_date_str

@@ -94,7 +94,7 @@ def draw_header(draw, data, x, y, width):
 
 
 def draw_awards(img, draw, awards, x, y, width):
-    for label, nick, value, color, icon in awards:
+    for label, nick, value, color, icon, streak in awards:
         h = AWARD_H - 12
         # tinted gradient from the award colour into the panel, with a faded copy of the icon
         card = Image.new("RGB", (width, h), PANEL2)
@@ -118,6 +118,12 @@ def draw_awards(img, draw, awards, x, y, width):
         while size > 20 and draw.textlength(nick, font=nick_font(size)) > width - 300:
             size -= 2
         text(draw, (tx, y + 58), nick, nick_font(size), TXT, "lm")
+        if streak > 1:  # same winner as in the previous summary(ies)
+            bx = tx + draw.textlength(nick, font=nick_font(size)) + 12
+            label_w = draw.textlength(f"×{streak}", font=font("Bold", 20))
+            draw.rounded_rectangle((bx, y + 45, bx + label_w + 20, y + 71), 13, fill=mix(PANEL, color, 0.35),
+                                   outline=color, width=2)
+            text(draw, (bx + 10 + label_w / 2, y + 58), f"×{streak}", font("Bold", 20), TXT, "mm")
         text(draw, (x + width - 22, y + h // 2), value, font("Bold", 30), TXT, "rm")
         y += AWARD_H
     return y
