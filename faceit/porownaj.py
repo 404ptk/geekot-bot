@@ -14,27 +14,33 @@ from faceit.compare_card import render_compare
 from faceit.faceit import HISTORY, ProfileError, collect_profile_data, fetch_player
 
 logger = logging.getLogger(__name__)
-SHARED_HISTORY = 100  # matches scanned for games the two played together / against each other
+SHARED_HISTORY = HISTORY  # shared games come from the same last matches as the stats
 
 
-def shared_matches(history_a, history_b):
-    """Matches both players were in: same result means the same team, a different one means opponents."""
-    results_b = {m.get("stats", {}).get("Match Id"): m.get("stats", {}).get("Result") for m in history_b}
-    together = {"games": 0, "wins": 0}
-    against = {"games": 0, "a_wins": 0}
-    for match in history_a:
-        stats = match.get("stats", {})
-        match_id, result = stats.get("Match Id"), stats.get("Result")
-        other = results_b.get(match_id)
-        if not match_id or result not in ("0", "1") or other not in ("0", "1"):
-            continue
-        if result == other:
-            together["games"] += 1
-            together["wins"] += result == "1"
-        else:
-            against["games"] += 1
-            against["a_wins"] += result == "1"
-    return together, against
+def together_stats(history_a, history_b, name_a, name_b):
+    """Games the two played in the same team within their last matches, seen from both sides.
+
+    Returns None when they did not play together; otherwise games, wins, winrate, the form of those games,
+    and per player: share of their own games played with the other, K/D and ADR together, winrate apart."""
+    from faceit.duety import duo_stats
+
+    duo_a = duo_stats(history_a, {name_b: history_b})[0]
+    if not duo_a:
+        return None
+    duo_b = duo_stats(history_b, {name_a: history_a})[0][0]
+    duo_a = duo_a[0]
+
+    def side(history, duo):
+        results = [m.get("stats", {}).get("Result") for m in history]
+        played = sum(r in ("0", "1") for r in results)
+        won = sum(r == "1" for r in results)
+        apart = played - duo["games"]
+        return {"share": 100 * duo["games"] / played if played else 0,
+                "kd": duo["kd"], "adr": duo["adr"],
+                "apart_winrate": 100 * (won - duo["wins"]) / apart if apart else None}
+
+    return {"games": duo_a["games"], "wins": duo_a["wins"], "winrate": duo_a["winrate"], "recent": duo_a["recent"],
+            "a": side(history_a, duo_a), "b": side(history_b, duo_b)}
 
 
 def fetch_both(nick_a, nick_b):
@@ -57,8 +63,8 @@ def collect_compare_data(nick_a, nick_b, fetched=None):
                              (data_a["player_id"], data_b["player_id"]))
         profile_a, profile_b = profiles
         history_a, history_b = histories
-    together, against = shared_matches(history_a, history_b)
-    return {"a": profile_a, "b": profile_b, "together": together, "against": against,
+    together = together_stats(history_a, history_b, data_a["nickname"], data_b["nickname"])
+    return {"a": profile_a, "b": profile_b, "together": together,
             "history": HISTORY, "shared_history": SHARED_HISTORY}
 
 

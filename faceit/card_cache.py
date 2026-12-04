@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 CACHE_DIR = Path(__file__).resolve().parent.parent / "cache" / "cards"
 MAX_AGE_SECONDS = 2 * 24 * 60 * 60
 # Bump after changing how the cards look, so images rendered by the old code are not served again.
-VERSION = 14
+VERSION = 16
 
 
 def _path(key):

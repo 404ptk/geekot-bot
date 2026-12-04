@@ -2,7 +2,7 @@
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (
-    BG, CT_COL, GREEN, GREY, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT,
+    BG, CT_COL, GREEN, GREY, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, YELLOW,
     draw_rating, font, nick_font, player_metrics, text, to_png,
 )
 from faceit.profile_card import draw_profile_panel, mix
@@ -148,47 +148,56 @@ def draw_rows(draw, rows_a, rows_b, cx, y):
 
 
 def draw_shared(draw, data, x, y, width):
-    """Games the two played together and against each other."""
-    gap = 20
-    box_w = (width - gap) // 2
-    height = 150
-    together, against = data["together"], data["against"]
-    name_a, name_b = data["a"]["player"]["nickname"], data["b"]["player"]["nickname"]
-    for i, title in enumerate(("RAZEM W DRUŻYNIE", "PRZECIWKO SOBIE")):
-        bx = x + i * (box_w + gap)
-        draw.rounded_rectangle((bx, y, bx + box_w, y + height), 14, fill=PANEL)
-        draw.rounded_rectangle((bx, y, bx + box_w, y + 6), 3, fill=GREEN if i == 0 else RED)
-        text(draw, (bx + 24, y + 36), title, font("Bold", 21), MUTED, "lm")
-        bcx = bx + box_w // 2
-        if i == 0:
-            games = together["games"]
-            if not games:
-                text(draw, (bcx, y + 96), "brak wspólnych gier", font("Medium", 24), MUTED, "mm")
-                continue
-            wins = together["wins"]
-            rate = wins / games
-            text(draw, (bx + 24, y + 98), f"{100 * rate:.0f}%", font("Bold", 52),
-                 GREEN if rate >= 0.55 else RED if rate < 0.45 else ORANGE, "lm")
-            text(draw, (bx + box_w - 24, y + 84), f"{wins}W · {games - wins}L", font("Bold", 26), TXT, "rm")
-            text(draw, (bx + box_w - 24, y + 118), f"{games} gier", font("Medium", 20), MUTED, "rm")
-        else:
-            games = against["games"]
-            if not games:
-                text(draw, (bcx, y + 96), "jeszcze nie grali przeciwko sobie", font("Medium", 24), MUTED, "mm")
-                continue
-            a_wins = against["a_wins"]
-            text(draw, (bcx - 22, y + 96), str(a_wins), font("Bold", 52), ORANGE, "rm")
-            text(draw, (bcx, y + 96), ":", font("Bold", 44), MUTED, "mm")
-            text(draw, (bcx + 22, y + 96), str(games - a_wins), font("Bold", 52), CT_COL, "lm")
-            nf = font("SemiBold", 18)
-            text(draw, (bx + 24, y + 128), name_a, nf, ORANGE, "lm")
-            text(draw, (bx + box_w - 24, y + 128), name_b, nf, CT_COL, "rm")
+    """Games the two played in the same team: win rate, form and both players' numbers in those games."""
+    together = data["together"]
+    height = 250 if together else 130
+    draw.rounded_rectangle((x, y, x + width, y + height), 14, fill=PANEL)
+    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=GREEN)
+    text(draw, (x + 24, y + 38), "RAZEM W DRUŻYNIE", font("Bold", 21), MUTED, "lm")
+    if not together:
+        text(draw, (x + width // 2, y + 86), f"brak wspólnych gier w ostatnich {data['history']} meczach",
+             font("Medium", 24), MUTED, "mm")
+        return y + height
+
+    games, wins, rate = together["games"], together["wins"], together["winrate"]
+    rcolor = GREEN if rate >= 55 else RED if rate < 45 else YELLOW
+    text(draw, (x + 24, y + 96), f"{rate:.0f}%", font("Bold", 58), rcolor, "lm")
+    rw = draw.textlength(f"{rate:.0f}%", font=font("Bold", 58))
+    text(draw, (x + 24 + rw + 16, y + 84), f"{wins}W · {games - wins}L", font("Bold", 26), TXT, "lm")
+    text(draw, (x + 24 + rw + 16, y + 114), f"{games} wspólnych gier", font("Medium", 19), MUTED, "lm")
+
+    # form of the shared games, newest first
+    recent = together["recent"][:10]
+    box, gap = 26, 5
+    rx = x + width - 24 - len(recent) * box - (len(recent) - 1) * gap
+    text(draw, (x + width - 24, y + 38), "forma razem", font("SemiBold", 17), MUTED, "rm")
+    for i, won in enumerate(recent):
+        bx = rx + i * (box + gap)
+        draw.rounded_rectangle((bx, y + 82, bx + box, y + 82 + box), 6, fill=GREEN if won else RED)
+        text(draw, (bx + box / 2, y + 82 + box / 2), "W" if won else "L", font("Bold", 14), TXT, "mm")
+
+    # both players in those games
+    a, b = together["a"], together["b"]
+    cols = [("GRALI RAZEM", f"{a['share']:.0f}%", f"{b['share']:.0f}%"),
+            ("WINRATE BEZ SIEBIE", "—" if a["apart_winrate"] is None else f"{a['apart_winrate']:.0f}%",
+             "—" if b["apart_winrate"] is None else f"{b['apart_winrate']:.0f}%"),
+            ("K/D RAZEM", f"{a['kd']:.2f}", f"{b['kd']:.2f}"),
+            ("ADR RAZEM", f"{a['adr']:.0f}", f"{b['adr']:.0f}")]
+    top = y + 140
+    draw.line((x + 24, top, x + width - 24, top), fill=TRACK, width=2)
+    col_w = (width - 48) / len(cols)
+    for i, (label, va, vb) in enumerate(cols):
+        cx = x + 24 + col_w * i + col_w / 2
+        text(draw, (cx, top + 28), label, font("SemiBold", 16), MUTED, "mm")
+        text(draw, (cx - 10, top + 72), va, font("Bold", 30), ORANGE, "rm")
+        text(draw, (cx, top + 72), "·", font("Bold", 26), MUTED, "mm")
+        text(draw, (cx + 10, top + 72), vb, font("Bold", 30), CT_COL, "lm")
     return y + height
 
 
 def render_compare(data):
     """Returns PNG bytes; see collect_compare_data in faceit/porownaj.py for the data shape."""
-    img = Image.new("RGB", (W, 1200), BG)
+    img = Image.new("RGB", (W, 1500), BG)
     draw = ImageDraw.Draw(img)
     draw.rectangle((0, 0, W, 6), fill=ORANGE)
     draw_side(img, draw, data["a"], 0, SIDE_W, COLORS[0])
@@ -202,7 +211,7 @@ def render_compare(data):
     draw.rounded_rectangle((center_x, 28, center_x + center_w, 178), 14, fill=PANEL)
     title_font = nick_font(44)
     text(draw, (cx, 72), "PORÓWNANIE", title_font, TXT, "mm")
-    text(draw, (cx, 108), f"ostatnie {data['history']} meczów · wspólne z {data['shared_history']}",
+    text(draw, (cx, 108), f"ostatnie {data['history']} meczów",
          font("Medium", 20), MUTED, "mm")
 
     table_top = 200
