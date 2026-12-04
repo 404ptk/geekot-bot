@@ -11,6 +11,8 @@ from config.conf_faceit import FaceitView
 from config.conf_relations import RelationsView
 from config.conf_steam import SteamView
 from config.conf_welcome import WelcomeView
+from config.conf_ranking import RankingView
+from config.conf_counter import CounterView
 from config.conf_jobs import JobsPanel
 from config.conf_health import HealthView
 from config.conf_permissions import PermissionsView
@@ -60,6 +62,8 @@ CONFIG_SECTIONS = (
     ConfigSection("faceit", "Faceit", "Ustawienia funkcji Faceit", FaceitView),
     ConfigSection("jobs", "Praca", "Filtry ofert, kanał i źródła API", JobsPanel),
     ConfigSection("steam", "Steam", "Kanał i źródła aktualizacji CS2", SteamView),
+    ConfigSection("ranking", "Ranking aktywności", "Stan i reset rankingu /ranking", RankingView, True),
+    ConfigSection("counter", "Licznik członków", "Liczba członków w nazwie kanału", CounterView, True),
     ConfigSection("welcome", "Powitania", "Grafiki dla dołączających i wychodzących", WelcomeView),
     ConfigSection("permissions", "Permisje", "Globalna ranga moderatora i dostęp do komend", PermissionsView, True),
 )

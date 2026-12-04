@@ -23,6 +23,8 @@ from commands import challenges as challenges_module
 from commands import mod as mod_module
 from commands import minecraft
 import faceit_utils
+from commands.member_counter import setup_member_counter
+from commands.ranga import setup_ranga_commands
 import masny_utils
 from commands import steam as steam_module
 from commands import relations as relations_module
@@ -215,6 +217,8 @@ async def on_ready():
         ("YouTube Shorts", youtube_shorts_module.setup_youtube_shorts(client, client.tree, guild_id=GUILD_ID)),
         ("Drive daily memory", drive_daily_module.setup_drive_daily(client, client.tree, guild_id=GUILD_ID)),
         ("Jobs watcher", setup_jobs_watch(client, client.tree, guild_id=GUILD_ID)),
+        ("Member counter", setup_member_counter(client)),
+        ("Ranga command", setup_ranga_commands(client, client.tree, guild_id=GUILD_ID)),
     ]
 
     for step_name, step_coroutine in startup_steps:
