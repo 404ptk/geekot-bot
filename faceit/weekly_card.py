@@ -215,7 +215,5 @@ def render_weekly(data):
     else:
         table_bottom = 128
         text(draw, (LEFT_W + 20, 80), "Nikt nie zagrał w tym okresie.", font("SemiBold", 30), MUTED, "lm")
-    bottom = max(awards_bottom, table_bottom) + 16
-    text(draw, (WIDE_W - 28, bottom + 10), "Aby być na liście, zagraj co najmniej jedną grę w tygodniu.",
-         font("Medium", 19), MUTED, "rm")
-    return to_png(img.crop((0, 0, WIDE_W, bottom + 40)))
+    bottom = max(awards_bottom, table_bottom) + 28
+    return to_png(img.crop((0, 0, WIDE_W, bottom)))

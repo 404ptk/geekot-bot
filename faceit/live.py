@@ -3,6 +3,7 @@ import io
 import json
 import os
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Dict, List, Optional, Tuple
 
 import discord
@@ -508,7 +509,7 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
                 if ix + streak_size <= content_right - 4 * scale:
                     img.paste(icon, (ix, iy), icon)
 
-    footer_now = (datetime.now() + timedelta(hours=2)).strftime("%H:%M:%S")
+    footer_now = datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%H:%M:%S")
     footer_text = f"Odświeżanie co 5 min • {footer_now}"
     footer_y = panel_bottom + footer_h // 2
     draw.text((width // 2, footer_y), footer_text, fill=COLOR_MUTED, font=font_footer, anchor="mm")
