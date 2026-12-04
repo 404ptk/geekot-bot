@@ -71,6 +71,60 @@ def add_recent_form(maps, history):
             target["recent"].append(stats["Result"] == "1")
 
 
+def maps_from_history(history, art):
+    """Per-map stats from the player's match history only (the /maps N mode); art: map name -> image URL."""
+    by_name = {}
+    for match in history:
+        stats = match.get("stats", {})
+        if stats.get("Result") not in ("0", "1"):
+            continue
+        name = str(stats.get("Map", "")).replace("de_", "").capitalize() or "Nieznana mapa"
+        item = by_name.setdefault(name.lower(), {
+            "name": art.get(name.lower(), (name, None))[0], "image": art.get(name.lower(), (name, None))[1],
+            "matches": 0, "wins": 0, "kills": 0, "deaths": 0, "damage": 0.0, "rounds": 0, "hs_sum": 0.0,
+            "recent": []})
+        rounds = int(stat_number(stats, "Rounds") or 0) or sum(
+            int(x) for x in str(stats.get("Score", "0/0")).split("/") if x.strip().isdigit()) or 1
+        won = stats["Result"] == "1"
+        item["matches"] += 1
+        item["wins"] += won
+        item["kills"] += int(stat_number(stats, "Kills") or 0)
+        item["deaths"] += int(stat_number(stats, "Deaths") or 0)
+        item["damage"] += (stat_number(stats, "ADR") or 0) * rounds
+        item["rounds"] += rounds
+        item["hs_sum"] += stat_number(stats, "Headshots %") or 0
+        item["recent"].append(won)
+    maps = []
+    for item in by_name.values():
+        games = item["matches"]
+        maps.append({
+            "name": item["name"], "image": item["image"], "matches": games, "wins": item["wins"],
+            "winrate": 100 * item["wins"] / games,
+            "kd": item["kills"] / item["deaths"] if item["deaths"] else float(item["kills"]),
+            "adr": item["damage"] / max(1, item["rounds"]),
+            "hs": item["hs_sum"] / games,
+            "entry": None, "kills_per_match": item["kills"] / games,
+            "recent": item["recent"],
+        })
+    maps.sort(key=lambda m: m["matches"], reverse=True)
+    return maps
+
+
+def get_history(player_id, count):
+    """The last `count` matches, fetched in pages of 100 (the API maximum)."""
+    import faceit_utils as fu
+
+    history = []
+    while len(history) < count:
+        page = fu.get_faceit_player_matches(player_id, limit=min(100, count - len(history)), offset=len(history))
+        if not page:
+            break
+        history.extend(page)
+        if len(page) < 100:
+            break
+    return history[:count]
+
+
 def mark_best_and_worst(maps, min_matches=10):
     """Best / worst map by winrate among maps with enough games."""
     eligible = [m for m in maps if m["matches"] >= min_matches and m["winrate"] is not None]
@@ -79,8 +133,8 @@ def mark_best_and_worst(maps, min_matches=10):
         min(eligible, key=lambda m: (m["winrate"], -m["matches"]))["badge"] = "worst"
 
 
-def collect_maps_data(nickname):
-    """Blocking: player, lifetime map stats and the recent form on every map."""
+def collect_maps_data(nickname, last=None):
+    """Blocking: player and map stats; lifetime by default, or only from the last `last` matches."""
     import faceit_utils as fu
 
     player = fu.get_faceit_player_data(nickname)
@@ -95,11 +149,19 @@ def collect_maps_data(nickname):
         raise MapsError("Brak statystyk map CS2 dla tego gracza.")
     if response.status_code != 200:
         raise MapsError("Nie udało się pobrać statystyk Faceit. Spróbuj ponownie za chwilę.")
-    maps = parse_map_stats(response.json())
+    lifetime = parse_map_stats(response.json())
+    history = get_history(player["player_id"], max(RECENT, last or 0))
+    if last:
+        art = {m["name"].lower(): (m["name"], m["image"]) for m in lifetime}
+        maps = maps_from_history(history[:last], art)
+        min_matches = max(3, last // 20)
+    else:
+        maps = lifetime
+        add_recent_form(maps, history[:RECENT])
+        min_matches = 10
     if not maps:
         raise MapsError("Brak rozegranych map CS2 w trybie 5v5.")
-    add_recent_form(maps, fu.get_faceit_player_matches(player["player_id"], limit=RECENT) or [])
-    mark_best_and_worst(maps)
+    mark_best_and_worst(maps, min_matches)
     cs2 = player.get("games", {}).get("cs2", {})
     return {
         "player": {"nickname": player["nickname"], "avatar": player.get("avatar"),
@@ -107,22 +169,25 @@ def collect_maps_data(nickname):
                    "country": str(player.get("country") or "").lower()},
         "maps": maps,
         "recent": RECENT,
+        "last": min(last, len(history)) if last else None,
+        "min_matches": min_matches,
     }
 
 
-def build_maps(nickname):
-    data = collect_maps_data(nickname)
+def build_maps(nickname, last=None):
+    data = collect_maps_data(nickname, last)
     return render_maps(data), data["player"]["nickname"]
 
 
 def register_maps_command(tree, guild, faceit_nick_autocomplete):
     @tree.command(name="maps", description="Pokazuje statystyki map CS2 gracza Faceit", guild=guild)
-    @app_commands.describe(nick="Nick gracza Faceit")
+    @app_commands.describe(nick="Nick gracza Faceit",
+                           gry="Tylko ostatnie N gier (10–300); bez tego: statystyki z całej historii")
     @app_commands.autocomplete(nick=faceit_nick_autocomplete)
-    async def maps(interaction: discord.Interaction, nick: str):
+    async def maps(interaction: discord.Interaction, nick: str, gry: app_commands.Range[int, 10, 300] = None):
         await interaction.response.defer()
         try:
-            png, nickname = await asyncio.to_thread(build_maps, nick)
+            png, nickname = await asyncio.to_thread(build_maps, nick, gry)
         except MapsError as error:
             await interaction.followup.send(embed=discord.Embed(
                 title="❌ Błąd", description=str(error), color=discord.Color.red()))

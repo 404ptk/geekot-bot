@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 import requests
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,80 @@ def level_icon(level, size):
         return None
     return Image.open(path).convert("RGBA").resize((size, size), Image.LANCZOS)
 
+
+# Faceit's own level colours
+LEVEL_COLORS = {1: (238, 238, 238), 2: (28, 227, 0), 3: (28, 227, 0), 4: (255, 192, 0), 5: (255, 192, 0),
+                6: (255, 192, 0), 7: (255, 192, 0), 8: (255, 102, 0), 9: (255, 102, 0), 10: (254, 31, 0)}
+
+
+def corner_level_glow(img, level, box, radius=360, strength=0.65):
+    """Soft light in the level's colour spreading from the top-left corner of box (x0, y0, x1, y1)."""
+    color = LEVEL_COLORS.get(level)
+    if color is None:
+        return
+    x0, y0, x1, y1 = box
+    w, h = min(radius, x1 - x0), min(radius, y1 - y0)
+    small = 64  # draw the falloff small and scale it up: smooth and cheap
+    mask = Image.new("L", (small, small))
+    pixels = mask.load()
+    for yy in range(small):
+        for xx in range(small):
+            d = ((xx / small) ** 2 + (yy / small) ** 2) ** 0.5
+            pixels[xx, yy] = int(255 * strength * max(0.0, 1 - d) ** 2.2)
+    mask = mask.resize((w, h), Image.BICUBIC)
+    img.paste(Image.new(img.mode, (w, h), color if img.mode == "RGB" else color + (255,)), (x0, y0), mask)
+
+
+def smooth_badge(level, size, color, glow_strength=1.0, dim=1.0):
+    """Level icon with an anti-aliased edge, a thin light rim and a soft coloured halo."""
+    pad = int(size * 0.45)
+    out = Image.new("RGBA", (size + 2 * pad, size + 2 * pad), (0, 0, 0, 0))
+    src = Image.open(ROOT / f"images/fc-lvl/{level}.png").convert("RGBA") if 1 <= level <= 10 else None
+    if src is None:
+        return out
+    big = size * 4
+    src = src.resize((big, big), Image.LANCZOS)
+    mask = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(mask).ellipse((10, 10, big - 10, big - 10), fill=255)   # cut the hard pixel edge
+    src.putalpha(ImageChops.multiply(src.getchannel("A"), mask))
+    icon = src.resize((size, size), Image.LANCZOS)
+    if dim < 1:
+        icon.putalpha(icon.getchannel("A").point(lambda v: int(v * dim)))
+    # halo: blurred silhouette in the level colour, two radii
+    if glow_strength:
+        sil = Image.new("RGBA", out.size, color + (0,))
+        alpha = Image.new("L", out.size, 0)
+        alpha.paste(icon.getchannel("A"), (pad, pad))
+        for radius, k in ((size * 0.28, 0.9), (size * 0.09, 0.8)):
+            blurred = alpha.filter(ImageFilter.GaussianBlur(radius)).point(lambda v: int(min(255, v * k * glow_strength)))
+            sil.putalpha(blurred)
+            out.alpha_composite(sil)
+    out.alpha_composite(icon, (pad, pad))
+    # rim light, drawn at 4x
+    rim = Image.new("RGBA", (out.width * 4, out.height * 4), (0, 0, 0, 0))
+    r0 = pad * 4 + 6
+    ImageDraw.Draw(rim).ellipse((r0, r0, rim.width - r0, rim.height - r0), outline=color + (int(150 * dim),),
+                                width=max(4, size // 40))
+    out.alpha_composite(rim.resize(out.size, Image.LANCZOS))
+    return out
+
+
+
+
+def paste_level_badge(img, level, xy, size, box):
+    """Level icon for the photo panels: smooth edge, a light rim and a soft halo, clipped to the panel box."""
+    color = LEVEL_COLORS.get(level)
+    if color is None:
+        paste(img, level_icon(level, size), xy)
+        return
+    badge = smooth_badge(level, size, color, glow_strength=0.75, dim=0.9)
+    pad = (badge.width - size) // 2
+    x, y = xy[0] - pad, xy[1] - pad
+    x0, y0, x1, y1 = box
+    left, top = max(0, x0 - x), max(0, y0 - y)
+    right, bottom = min(badge.width, x1 - x), min(badge.height, y1 - y)
+    badge = badge.crop((left, top, right, bottom))
+    img.paste(badge, (x + left, y + top), badge)
 
 def paste(img, icon, xy):
     if icon is not None:
@@ -225,7 +299,8 @@ def draw_player_panel(img, draw, player, x, y, size):
     width, height = size
     img.paste(avatar_panel(fetch_image(player["avatar"]) if player.get("avatar") else None,
                            player["nickname"], size), (x, y))
-    paste(img, level_icon(player["level"], 64), (x + 22, y + 16))
+    corner_level_glow(img, player["level"], (x, y, x + width, y + height))
+    paste_level_badge(img, player["level"], (x + 22, y + 16), 64, (x, y, x + width, y + height))
     nick = player["nickname"]
     size = 60
     while size > 28 and draw.textlength(nick, font=nick_font(size)) > width - 48:

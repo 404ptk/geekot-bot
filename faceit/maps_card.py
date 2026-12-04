@@ -34,8 +34,8 @@ def map_image(name, url):
     return image
 
 
-def winrate_color(item):
-    if item["winrate"] is None or item["matches"] < MIN_MATCHES:
+def winrate_color(item, min_matches=MIN_MATCHES):
+    if item["winrate"] is None or item["matches"] < min_matches:
         return MUTED
     return GREEN if item["winrate"] >= 55 else RED if item["winrate"] < 45 else YELLOW
 
@@ -65,8 +65,8 @@ def tile_background(art, size, accent):
     return Image.composite(wash, tile, wmask)
 
 
-def draw_tile(img, draw, item, art, x, y, width):
-    color = winrate_color(item)
+def draw_tile(img, draw, item, art, x, y, width, min_matches=MIN_MATCHES):
+    color = winrate_color(item, min_matches)
     tile = tile_background(art, (width, TILE_H), color)
     mask = Image.new("L", (width, TILE_H), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, TILE_H - 1), 14, fill=255)
@@ -86,7 +86,7 @@ def draw_tile(img, draw, item, art, x, y, width):
         text(draw, (bx + bw / 2, y + 36), label, font("Bold", 16), bcolor, "mm")
     losses = item["matches"] - item["wins"]
     sub = f"{item['matches']} gier  ·  {item['wins']}W  {losses}L"
-    if item["matches"] < MIN_MATCHES:
+    if item["matches"] < min_matches:
         sub += "  ·  mało gier"
     text(draw, (x + 24, y + 80), sub, font("Medium", 20), (190, 196, 206), "lm")
 
@@ -100,6 +100,7 @@ def draw_tile(img, draw, item, art, x, y, width):
               None if item["kd"] is None else (GREEN if item["kd"] >= 1.1 else RED if item["kd"] < 0.9 else TXT)),
              ("ADR", "—" if item["adr"] is None else f"{item['adr']:.0f}", TXT),
              ("HS%", "—" if item["hs"] is None else f"{item['hs']:.0f}%", TXT),
+             ("KILLE", f"{item['kills_per_match']:.1f}", TXT) if "kills_per_match" in item else
              ("ENTRY", "—" if item["entry"] is None else f"{item['entry']:.0f}%", TXT)]
     sx = x + 24
     for label, value, vcolor in stats:
@@ -111,7 +112,7 @@ def draw_tile(img, draw, item, art, x, y, width):
     recent = item["recent"][:5]
     box, gap = 26, 6
     rx = x + width - 24 - 5 * box - 4 * gap
-    text(draw, (x + width - 24, y + 118), f"ostatnio ({len(item['recent'])})" if recent else "brak w ostatnich",
+    text(draw, (x + width - 24, y + 118), "ostatnio" if recent else "brak w ostatnich",
          font("SemiBold", 15), MUTED, "rm")
     for i in range(5):
         bx = rx + i * (box + gap)
@@ -129,7 +130,8 @@ def draw_summary(draw, data, x, y, width):
     total = sum(m["matches"] for m in maps)
     wins = sum(m["wins"] for m in maps)
     rate = 100 * wins / total if total else 0
-    text(draw, (x, y), "WSZYSTKIE MAPY", font("Bold", 20), MUTED, "lm")
+    title = f"OSTATNIE {data['last']} GIER" if data.get("last") else "WSZYSTKIE MAPY"
+    text(draw, (x, y), title, font("Bold", 20), MUTED, "lm")
     y += 50
     text(draw, (x, y), f"{total}", font("Bold", 54), TXT, "lm")
     tw = draw.textlength(f"{total}", font=font("Bold", 54))
@@ -173,13 +175,17 @@ def render_maps(data):
     draw_profile_panel(img, draw, data["player"], 0, 6, (LEFT_W, 420))
     draw.rectangle((0, 426, LEFT_W, 432), fill=ORANGE)
     draw_summary(draw, data, 40, 476, LEFT_W - 80)
-    text(draw, (LEFT_W // 2, height - 30), f"forma z ostatnich {data['recent']} meczów  ·  "
-         f"najlepsza / najgorsza od {MIN_MATCHES} gier", font("Medium", 17), GREY, "mm")
+    min_matches = data.get("min_matches", MIN_MATCHES)
+    if data.get("last"):
+        note = f"tylko ostatnie {data['last']} gier  ·  najlepsza / najgorsza od {min_matches} gier"
+    else:
+        note = f"cała historia  ·  forma z ostatnich {data['recent']}  ·  najlepsza / najgorsza od {min_matches} gier"
+    text(draw, (LEFT_W // 2, height - 30), note, font("Medium", 17), GREY, "mm")
 
     rx = LEFT_W + 28
     tile_w = (WIDE_W - rx - 28 - GAP) // 2
     for i, (item, art) in enumerate(zip(maps, arts)):
         tx = rx + (i % 2) * (tile_w + GAP)
         ty = 28 + (i // 2) * (TILE_H + GAP)
-        draw_tile(img, draw, item, art, tx, ty, tile_w)
+        draw_tile(img, draw, item, art, tx, ty, tile_w, min_matches)
     return to_png(img)

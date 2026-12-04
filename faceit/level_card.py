@@ -4,15 +4,12 @@ import random
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from faceit.last_card import ROOT, fetch_image, to_png
+from faceit.last_card import LEVEL_COLORS, ROOT, fetch_image, smooth_badge, to_png
 
 W, H = 1600, 640
 ROBOTO = ROOT / "images/font/roboto"
 INTER = ROOT / "images/font/inter"
 
-# Faceit's own level colours
-LEVEL_COLORS = {1: (238, 238, 238), 2: (28, 227, 0), 3: (28, 227, 0), 4: (255, 192, 0), 5: (255, 192, 0),
-                6: (255, 192, 0), 7: (255, 192, 0), 8: (255, 102, 0), 9: (255, 102, 0), 10: (254, 31, 0)}
 UP = (60, 230, 140)
 DOWN = (235, 60, 70)
 _fonts = {}
@@ -122,40 +119,6 @@ def _avatar(data, size, ring):
 # ---------------------------------------------------------------------------------------------- style A: HUD
 LEVEL_RANGES = {1: (100, 500), 2: (501, 750), 3: (751, 900), 4: (901, 1050), 5: (1051, 1200), 6: (1201, 1350),
                 7: (1351, 1530), 8: (1531, 1750), 9: (1751, 2000), 10: (2001, None)}
-
-
-def smooth_badge(level, size, color, glow_strength=1.0, dim=1.0):
-    """Level icon with an anti-aliased edge, a thin light rim and a soft coloured halo."""
-    pad = int(size * 0.45)
-    out = Image.new("RGBA", (size + 2 * pad, size + 2 * pad), (0, 0, 0, 0))
-    src = Image.open(ROOT / f"images/fc-lvl/{level}.png").convert("RGBA") if 1 <= level <= 10 else None
-    if src is None:
-        return out
-    big = size * 4
-    src = src.resize((big, big), Image.LANCZOS)
-    mask = Image.new("L", (big, big), 0)
-    ImageDraw.Draw(mask).ellipse((10, 10, big - 10, big - 10), fill=255)   # cut the hard pixel edge
-    src.putalpha(ImageChops.multiply(src.getchannel("A"), mask))
-    icon = src.resize((size, size), Image.LANCZOS)
-    if dim < 1:
-        icon.putalpha(icon.getchannel("A").point(lambda v: int(v * dim)))
-    # halo: blurred silhouette in the level colour, two radii
-    if glow_strength:
-        sil = Image.new("RGBA", out.size, color + (0,))
-        alpha = Image.new("L", out.size, 0)
-        alpha.paste(icon.getchannel("A"), (pad, pad))
-        for radius, k in ((size * 0.28, 0.9), (size * 0.09, 0.8)):
-            blurred = alpha.filter(ImageFilter.GaussianBlur(radius)).point(lambda v: int(min(255, v * k * glow_strength)))
-            sil.putalpha(blurred)
-            out.alpha_composite(sil)
-    out.alpha_composite(icon, (pad, pad))
-    # rim light, drawn at 4x
-    rim = Image.new("RGBA", (out.width * 4, out.height * 4), (0, 0, 0, 0))
-    r0 = pad * 4 + 6
-    ImageDraw.Draw(rim).ellipse((r0, r0, rim.width - r0, rim.height - r0), outline=color + (int(150 * dim),),
-                                width=max(4, size // 40))
-    out.alpha_composite(rim.resize(out.size, Image.LANCZOS))
-    return out
 
 
 def particles(img, area, color, up, count=60, seed=3):

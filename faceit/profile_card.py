@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw
 
 from faceit.last_card import (
     BG, CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TXT, WIDE_W,
-    avatar_panel, draw_bars, draw_chips, draw_rating, draw_result_icon, fetch_image, fit_text,
+    avatar_panel, corner_level_glow, draw_bars, paste_level_badge, draw_chips, draw_rating, draw_result_icon, fetch_image, fit_text,
     font, get_flag, grade, level_icon, nick_font, paste, player_metrics, position_for, text, to_png,
 )
 
@@ -18,7 +18,8 @@ def draw_profile_panel(img, draw, player, x, y, size):
     width, height = size
     img.paste(avatar_panel(fetch_image(player["avatar"]) if player.get("avatar") else None,
                            player["nickname"], size), (x, y))
-    paste(img, level_icon(player["level"], 64), (x + 22, y + 16))
+    corner_level_glow(img, player["level"], (x, y, x + width, y + height))
+    paste_level_badge(img, player["level"], (x + 22, y + 16), 64, (x, y, x + width, y + height))
 
     nick = player["nickname"]
     nick_size = 60
