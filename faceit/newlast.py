@@ -9,7 +9,7 @@ from discord import app_commands
 
 from config.conf_faceit_live_settings import load_config
 from faceit.last import format_match_datetime
-from faceit.last_card import render_card
+from faceit.last_card import render_card, render_card_wide
 
 logger = logging.getLogger(__name__)
 
@@ -105,22 +105,14 @@ def collect_card_data(nickname):
         score = f"{mine}:{rounds - mine}"
     half = _int(last_stats.get("First Half Score"), None)
 
-    line1 = []
-    if half is not None:
-        line1.append(f"Połowa {half}:{12 - half}")
     date = (format_match_datetime(general.get("started_at"))
             or format_match_datetime(general.get("finished_at"))
             or format_match_datetime(last_stats.get("Match Finished At")))
-    if date:
-        line1.append(date.replace(" - ", " · "))
-    line2 = ""
     mine_rating = factions.get(my_team, {}).get("stats", {}).get("rating")
     enemy_rating = factions.get(enemy_team, {}).get("stats", {}).get("rating")
+    mmr = None
     if mine_rating and enemy_rating:
-        line2 = f"MMR {mine_rating} vs {enemy_rating} ({mine_rating - enemy_rating:+d})"
-        diff = elo - mine_rating
-        if diff:
-            line2 += f" · gracz {diff:+d} elo od MMR drużyny"
+        mmr = {"team": mine_rating, "enemy": enemy_rating, "player": elo}
 
     mk = target.get("multikills", {})
     entry = target.get("entry", {})
@@ -142,28 +134,33 @@ def collect_card_data(nickname):
         "player": {"nickname": nick, "avatar": player_data.get("avatar"), "elo": elo,
                    "level": cs2.get("skill_level", 0), "country": player_data.get("country", "")},
         "stats": {"kills": target["kills"], "deaths": target["deaths"], "adr": _float(target.get("adr")),
-                  "rounds": rounds or 1, "multikill_rounds": sum(mk.values())},
+                  "rounds": rounds or 1, "assists": target["assists"], "multikills": mk,
+                  "entry_count": entry.get("count", 0), "entry_wins": entry.get("wins", 0),
+                  "utility_dmg": target.get("utility_dmg", 0), "hs": target.get("headshots", 0)},
         "match": {"map": details.get("map", "?").replace("de_", ""), "won": won, "score": score,
-                  "line1": " · ".join(line1), "line2": line2},
+                  "half": f"{half}:{12 - half}" if half is not None else None,
+                  "date": date.replace(" - ", " · ") if date else None, "mmr": mmr},
         "teams": teams,
         "extra": extra,
     }
     return card, match_id
 
 
-def build_card(nickname):
+def build_card(nickname, wide=True):
     card, match_id = collect_card_data(nickname)
-    return render_card(card), match_id
+    return (render_card_wide(card) if wide else render_card(card)), match_id
 
 
 def register_newlast_command(tree, guild, faceit_nick_autocomplete):
     @tree.command(name="newlast", description="(test) Ostatni mecz gracza Faceit jako grafika", guild=guild)
-    @app_commands.describe(nick="Nick gracza Faceit")
+    @app_commands.describe(nick="Nick gracza Faceit", uklad="Układ grafiki (domyślnie poziomy)")
+    @app_commands.choices(uklad=[app_commands.Choice(name="poziomy", value="poziomy"),
+                                 app_commands.Choice(name="pionowy", value="pionowy")])
     @app_commands.autocomplete(nick=faceit_nick_autocomplete)
-    async def newlast(interaction: discord.Interaction, nick: str):
+    async def newlast(interaction: discord.Interaction, nick: str, uklad: str = "poziomy"):
         await interaction.response.defer()
         try:
-            png, match_id = await asyncio.to_thread(build_card, nick)
+            png, match_id = await asyncio.to_thread(build_card, nick, uklad != "pionowy")
         except CardError as error:
             await interaction.followup.send(embed=discord.Embed(
                 title="❌ Błąd", description=str(error), color=discord.Color.red()))

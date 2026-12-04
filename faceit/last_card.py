@@ -45,6 +45,13 @@ def font(weight, size):
     return _fonts[key]
 
 
+def nick_font(size):
+    key = ("nick", size)
+    if key not in _fonts:
+        _fonts[key] = ImageFont.truetype(str(ROOT / "images/font/roboto/Roboto-BlackItalic.ttf"), size)
+    return _fonts[key]
+
+
 def text(draw, xy, value, fnt, fill=TXT, anchor="la"):
     draw.text(xy, value, font=fnt, fill=fill, anchor=anchor)
 
@@ -149,130 +156,293 @@ def fit_text(draw, value, weight, size, max_width, min_size=18):
     return font(weight, size)
 
 
-def render_card(data):
-    """Draws the card and returns PNG bytes. See faceit/newlast.py for the data shape."""
-    player = data["player"]
-    stats = data["stats"]
+# Thresholds (poor, good) for every metric; the standard (bar middle) lies halfway between them.
+# Averages follow typical HLTV / Faceit level 8-10 values: rating and impact 1.00, KPR/DPR ~0.68,
+# ADR ~75, survival ~32%, multi-kill rounds ~13%, entry success ~50%, headshots ~50%.
+THRESHOLDS = {
+    "rating": (0.85, 1.15),
+    "impact": (0.80, 1.20),
+    "kpr": (0.56, 0.80),
+    "dpr": (0.80, 0.56),
+    "adr": (62, 88),
+    "survival": (0.24, 0.40),
+    "multikill": (0.07, 0.19),
+    "entry": (0.35, 0.65),
+    "hs": (0.35, 0.65),
+}
+
+
+def position_for(metric, value):
+    poor, good = THRESHOLDS[metric]
+    return bar_position(value, poor, good, higher_better=good > poor)
+
+
+def estimate_kast(stats, rounds):
+    """Faceit gives no per-round data, so KAST is estimated from match totals."""
+    mk = stats.get("multikills", {})
+    extra_kills = sum(mk.get(f"{n}k", 0) * (n - 1) for n in range(2, 6))
+    kill_rounds = max(0, min(rounds, stats["kills"] - extra_kills))
+    survived = max(0, rounds - stats["deaths"])
+    died = rounds - survived
+    # in rounds the player died, assume kills/assists spread evenly; ~10% of deaths get traded
+    kill_share = kill_rounds / rounds
+    assist_share = min(1.0, stats.get("assists", 0) / rounds)
+    involved = 1 - (1 - kill_share) * (1 - assist_share) * 0.9
+    return max(0.0, min(1.0, (survived + died * involved) / rounds))
+
+
+def player_metrics(stats):
     rounds = max(1, stats["rounds"])
     kpr = stats["kills"] / rounds
     dpr = stats["deaths"] / rounds
-    mk_share = stats["multikill_rounds"] / rounds
-    survived = max(0, rounds - stats["deaths"]) / rounds
-    rating = (kpr / 0.679 + 0.7 * survived / 0.317 + mk_share / 0.12) / 2.7  # HLTV 1.0 approximation
+    apr = stats.get("assists", 0) / rounds
+    mk = stats.get("multikills", {})
+    mk_share = sum(mk.values()) / rounds
+    survival = max(0, rounds - stats["deaths"]) / rounds
+    impact = 2.13 * kpr + 0.42 * apr - 0.41
+    kast = estimate_kast(stats, rounds)
+    # community reverse-engineered HLTV Rating 2.0 (KAST in percent)
+    rating = (0.0073 * kast * 100 + 0.3591 * kpr - 0.5329 * dpr + 0.2372 * impact
+              + 0.0032 * stats["adr"] + 0.1587)
 
-    height = HEAD_H + 112 + 2 * (TEAM_H + 24) + 220
-    img = Image.new("RGB", (W, height), BG)
-    draw = ImageDraw.Draw(img)
+    entry_count = stats.get("entry_count", 0)
+    entry_rate = stats.get("entry_wins", 0) / entry_count if entry_count else None
+    hs = stats.get("hs", 0) / 100
+    sides = [
+        ("ENTRY %", f"{100 * entry_rate:.0f}%" if entry_rate is not None else "—",
+         position_for("entry", entry_rate) if entry_rate is not None else None),
+        ("HS %", f"{100 * hs:.0f}%", position_for("hs", hs)),
+    ]
+    bars = [
+        ("IMPACT", f"{impact:.2f}", position_for("impact", impact)),
+        ("DPR", f"{dpr:.2f}", position_for("dpr", dpr)),
+        ("SURVIVAL", f"{100 * survival:.0f}%", position_for("survival", survival)),
+        ("MULTI-KILL", f"{100 * mk_share:.1f}%", position_for("multikill", mk_share)),
+        ("ADR", f"{stats['adr']:.1f}", position_for("adr", stats["adr"])),
+        ("KPR", f"{kpr:.2f}", position_for("kpr", kpr)),
+    ]
+    return rating, sides, bars
 
-    # header with avatar
-    draw.rectangle((0, 0, W, HEAD_H), fill=PANEL)
+
+def draw_player_panel(img, draw, player, x, y, size):
+    width, height = size
     img.paste(avatar_panel(fetch_image(player["avatar"]) if player.get("avatar") else None,
-                           player["nickname"], (AVATAR_W, HEAD_H - 6)), (0, 6))
-    draw.rectangle((0, 0, W, 6), fill=ORANGE)
-    paste(img, level_icon(player["level"], 64), (22, 22))
-    text(draw, (24, HEAD_H - 112), player["nickname"],
-         fit_text(draw, player["nickname"], "Bold", 48, AVATAR_W - 40))
+                           player["nickname"], size), (x, y))
+    paste(img, level_icon(player["level"], 64), (x + 22, y + 16))
+    nick = player["nickname"]
+    size = 60
+    while size > 28 and draw.textlength(nick, font=nick_font(size)) > width - 48:
+        size -= 2
+    nick_y = y + height - 64
+    text(draw, (x + 27, nick_y + 3), nick, nick_font(size), (0, 0, 0), "ls")  # soft shadow
+    text(draw, (x + 24, nick_y), nick, nick_font(size), TXT, "ls")
+
+    info_y = y + height - 30  # vertical centre of the flag + ELO row
     flag = get_flag(player.get("country"))
-    info_x = 24
+    info_x = x + 26
     if flag is not None:
         flag = flag.resize((36, int(36 * flag.height / flag.width)), Image.LANCZOS)
-        paste(img, flag, (24, HEAD_H - 56 + (24 - flag.height) // 2))
-        info_x = 70
-    text(draw, (info_x, HEAD_H - 56), f"{player['elo']} ELO", font("Medium", 24), MUTED)
+        paste(img, flag, (info_x, info_y - flag.height // 2))
+        info_x += 48
+    text(draw, (info_x, info_y), f"{player['elo']} ELO", font("SemiBold", 24), MUTED, "lm")
 
-    # rating gauge
-    rx = AVATAR_W + 40
-    rw = W - rx - 40
-    cx, cy, r = rx + rw // 2, 140, 115
-    position = bar_position(rating, 0.75, 1.25)
+
+def draw_side_stat(draw, sx, cy, label, value, position, width=130):
+    """Small centred stat next to the rating gauge: label, value, mini bar and grade."""
+    word, color = grade(position) if position is not None else ("N/A", GREY)
+    text(draw, (sx, cy - 104), label, font("SemiBold", 18), MUTED, "ma")
+    text(draw, (sx, cy - 48), value, font("Bold", 44), color if position is not None else MUTED, "mm")
+    left, by = sx - width // 2, cy - 12
+    draw.rounded_rectangle((left, by, left + width, by + 8), 4, fill=TRACK)
+    if position is not None:
+        draw.rounded_rectangle((left, by, left + max(8, int(width * position)), by + 8), 4, fill=color)
+    draw.line((sx, by - 3, sx, by + 11), fill=(200, 205, 215), width=2)
+    text(draw, (sx, by + 18), word, font("SemiBold", 15), color, "ma")
+
+
+def draw_rating(draw, cx, top, rating, sides, side_offset=210):
+    r = 115
+    cy = top + r + 25
+    position = position_for("rating", rating)
     word, color = grade(position)
     draw.arc((cx - r, cy - r, cx + r, cy + r), 180, 360, fill=TRACK, width=12)
     draw.arc((cx - r, cy - r, cx + r, cy + r), 180, 180 + int(180 * position), fill=color, width=12)
     text(draw, (cx, cy - r + 28), word, font("SemiBold", 18), color, "ma")
     text(draw, (cx, cy - 2), f"{rating:.2f}", font("Bold", 66), TXT, "ms")
-    text(draw, (cx, cy + 12), "RATING (≈1.0)", font("SemiBold", 18), MUTED, "ma")
-    text(draw, (cx - 210, 92), "—", font("Bold", 46), T_COL, "ra")
-    text(draw, (cx - 210, 145), "T RATING", font("SemiBold", 18), MUTED, "ra")
-    text(draw, (cx + 210, 92), "—", font("Bold", 46), CT_COL, "la")
-    text(draw, (cx + 210, 145), "CT RATING", font("SemiBold", 18), MUTED, "la")
+    text(draw, (cx, cy + 12), "RATING ≈2.0", font("SemiBold", 18), MUTED, "ma")
+    for sign, (label, value, pos) in zip((-1, 1), sides):
+        draw_side_stat(draw, cx + sign * side_offset, cy, label, value, pos)
+    return cy + 40
 
-    # stat bars (None = placeholder, not available from Faceit)
-    bars = [
-        ("ROUND SWING", "—", None),
-        ("DPR", f"{dpr:.2f}", bar_position(dpr, 0.80, 0.55, higher_better=False)),
-        ("KAST", "—", None),
-        ("MULTI-KILL", f"{100 * mk_share:.1f}%", bar_position(mk_share, 0.08, 0.20)),
-        ("ADR", f"{stats['adr']:.1f}", bar_position(stats["adr"], 60, 90)),
-        ("KPR", f"{kpr:.2f}", bar_position(kpr, 0.55, 0.85)),
-    ]
-    gap = 50
-    bw = (rw - gap * 2) // 3
+
+def draw_bars(draw, bars, x, y, width, columns=3, gap=50, row_h=132):
+    bw = (width - gap * (columns - 1)) // columns
     for i, (label, value, pos) in enumerate(bars):
-        draw_stat_bar(draw, rx + (i % 3) * (bw + gap), 216 + (i // 3) * 132, bw, label, value, pos)
+        draw_stat_bar(draw, x + (i % columns) * (bw + gap), y + (i // columns) * row_h, bw, label, value, pos)
+    return y + ((len(bars) + columns - 1) // columns) * row_h
 
-    # match strip
-    match = data["match"]
-    y = HEAD_H + 18
-    draw.rounded_rectangle((24, y, W - 24, y + 76), 12, fill=PANEL)
+
+def draw_mmr_panel(draw, mmr, x, y, width):
+    """Team MMR comparison and how the player's ELO relates to his team's average."""
+    if not mmr:
+        return y
+    cx = x + width // 2
+    diff = mmr["team"] - mmr["enemy"]
+    diff_color = GREEN if diff > 0 else RED if diff < 0 else MUTED
+    text(draw, (x, y + 12), "MMR DRUŻYN", font("Bold", 20), MUTED, "lm")
+    text(draw, (cx, y + 12), f"{diff:+d}" if diff else "równo", font("Bold", 24), diff_color, "mm")
+    y += 50
+    text(draw, (cx - 34, y), str(mmr["team"]), font("Bold", 40), ORANGE, "rm")
+    text(draw, (cx, y), "vs", font("SemiBold", 24), MUTED, "mm")
+    text(draw, (cx + 34, y), str(mmr["enemy"]), font("Bold", 40), CT_COL, "lm")
+    y += 38
+    player_diff = mmr["player"] - mmr["team"]
+    if player_diff > 0:
+        arrow, label, color = "▼", f"Gra na MMR niższym o {player_diff} elo", GREEN
+    elif player_diff < 0:
+        arrow, label, color = "▲", f"Gra na MMR wyższym o {-player_diff} elo", RED
+    else:
+        arrow, label, color = "●", "Gra na średnim MMR drużyny", MUTED
+    draw.rounded_rectangle((x, y, x + width, y + 50), 10, fill=PANEL2)
+    text(draw, (x + 18, y + 25), arrow, font("Bold", 22), color, "lm")
+    text(draw, (x + 50, y + 25), label, fit_text(draw, label, "SemiBold", 22, width - 70, 16), TXT, "lm")
+    return y + 50
+
+
+def draw_result_icon(draw, cx, cy, won, color, r=18):
+    """Circle with a check mark (win), a cross (loss) or a question mark."""
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=color)
+    if won is True:
+        draw.line([(cx - 9, cy + 1), (cx - 3, cy + 8), (cx + 9, cy - 7)], fill=TXT, width=5, joint="curve")
+    elif won is False:
+        draw.line((cx - 7, cy - 7, cx + 7, cy + 7), fill=TXT, width=5)
+        draw.line((cx - 7, cy + 7, cx + 7, cy - 7), fill=TXT, width=5)
+    else:
+        text(draw, (cx, cy), "?", font("Bold", 24), TXT, "mm")
+
+
+def draw_match_strip(draw, match, x, y, width):
+    draw.rounded_rectangle((x, y, x + width, y + 76), 12, fill=PANEL)
     result_color = GREEN if match["won"] is True else RED if match["won"] is False else MUTED
-    draw.rounded_rectangle((24, y, 34, y + 76), 5, fill=result_color)
-    text(draw, (56, y + 38), match["map"].upper(), font("Bold", 34), TXT, "lm")
-    result_word = {True: "WYGRANA", False: "PRZEGRANA"}.get(match["won"], "WYNIK")
-    text(draw, (270, y + 38), f"{result_word} {match['score'] or ''}".strip(), font("Bold", 32), result_color, "lm")
-    for line_y, line in ((y + 24, match.get("line1")), (y + 54, match.get("line2"))):
-        if line:
-            text(draw, (W - 48, line_y), line, fit_text(draw, line, "Medium", 20, W - 620, 14), MUTED, "rm")
+    draw.rounded_rectangle((x, y, x + 10, y + 76), 5, fill=result_color)
+    text(draw, (x + 32, y + 38), match["map"].upper(), font("Bold", 34), TXT, "lm")
+    draw_result_icon(draw, x + 266, y + 38, match["won"], result_color)
+    score_x = x + 296
+    score = match.get("score") or "?"
+    text(draw, (score_x, y + 38), score, font("Bold", 34), result_color, "lm")
+    if match.get("half"):
+        score_x += draw.textlength(score, font=font("Bold", 34))
+        text(draw, (score_x + 14, y + 38), f"|  ({match['half']})", font("SemiBold", 28), MUTED, "lm")
+    if match.get("date"):
+        text(draw, (x + width - 24, y + 38), match["date"],
+             fit_text(draw, match["date"], "Medium", 28, width - 640, 18), MUTED, "rm")
+    return y + 76
 
-    # team tables
-    columns = [("NICK", 150, "la"), ("K", 640, "ma"), ("D", 720, "ma"), ("A", 800, "ma"),
-               ("K/D", 900, "ma"), ("ADR", 1010, "ma"), ("HS%", 1110, "ma")]
-    y = HEAD_H + 18 + 76 + 18
-    for team_index, team in enumerate(data["teams"]):
-        draw.rounded_rectangle((24, y, W - 24, y + TEAM_H), 14, fill=PANEL)
-        draw.rounded_rectangle((24, y, W - 24, y + 6), 3, fill=ORANGE if team_index == 0 else CT_COL)
-        text(draw, (48, y + 38), team["name"], font("Bold", 30), TXT, "lm")
-        for label, x, anchor in columns:
-            text(draw, (x, y + 84), label, font("SemiBold", 20), MUTED, anchor)
-        for i, row in enumerate(team["players"][:5]):
-            top = y + 116 + i * ROW_H
-            mid = top + ROW_H // 2
-            if row["is_target"]:
-                draw.rectangle((24, top, W - 24, top + ROW_H), fill=(70, 42, 25))
-                draw.rectangle((24, top, 30, top + ROW_H), fill=ORANGE)
-            elif i % 2:
-                draw.rectangle((24, top, W - 24, top + ROW_H), fill=PANEL2)
-            paste(img, level_icon(row["level"], 40), (44, top + 9))
-            row_flag = get_flag(row.get("country"))
-            if row_flag is not None:
-                row_flag = row_flag.resize((36, int(36 * row_flag.height / row_flag.width)), Image.LANCZOS)
-                paste(img, row_flag, (94, mid - row_flag.height // 2))
-            nick_color = ORANGE if row["is_target"] else PREMADE if row["is_premade"] else TXT
-            text(draw, (150, mid), row["nickname"],
-                 fit_text(draw, row["nickname"], "SemiBold", 28, 460), nick_color, "lm")
-            kd = row["kills"] / row["deaths"] if row["deaths"] else float(row["kills"])
-            values = [str(row["kills"]), str(row["deaths"]), str(row["assists"]),
-                      f"{kd:.2f}", f"{row['adr']:.0f}", str(row["hs"])]
-            for (label, x, _), value in zip(columns[1:], values):
-                color = TXT
-                if label == "K/D":
-                    color = GREEN if kd >= 1.1 else RED if kd < 0.9 else TXT
-                text(draw, (x, mid), value, font("Medium", 28), color, "mm")
-        y += TEAM_H + 24
 
-    # extra stats chips
-    text(draw, (32, y + 4), "STATYSTYKI MECZU", font("Bold", 24), MUTED)
-    cx_, cy_ = 24, y + 46
-    for label, value in data["extra"]:
+def draw_team(img, draw, team, index, x, y, width):
+    def cx(offset_from_right):
+        return x + width - offset_from_right
+    columns = [("K", cx(536), "ma"), ("D", cx(456), "ma"), ("A", cx(376), "ma"),
+               ("K/D", cx(276), "ma"), ("ADR", cx(166), "ma"), ("HS%", cx(66), "ma")]
+    draw.rounded_rectangle((x, y, x + width, y + TEAM_H), 14, fill=PANEL)
+    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=ORANGE if index == 0 else CT_COL)
+    text(draw, (x + 24, y + 38), team["name"], font("Bold", 30), TXT, "lm")
+    text(draw, (x + 126, y + 84), "NICK", font("SemiBold", 20), MUTED)
+    for label, col_x, anchor in columns:
+        text(draw, (col_x, y + 84), label, font("SemiBold", 20), MUTED, anchor)
+    for i, row in enumerate(team["players"][:5]):
+        top = y + 116 + i * ROW_H
+        mid = top + ROW_H // 2
+        if row["is_target"]:
+            draw.rectangle((x, top, x + width, top + ROW_H), fill=(70, 42, 25))
+            draw.rectangle((x, top, x + 6, top + ROW_H), fill=ORANGE)
+        elif i % 2:
+            draw.rectangle((x, top, x + width, top + ROW_H), fill=PANEL2)
+        paste(img, level_icon(row["level"], 40), (x + 20, top + 9))
+        row_flag = get_flag(row.get("country"))
+        if row_flag is not None:
+            row_flag = row_flag.resize((36, int(36 * row_flag.height / row_flag.width)), Image.LANCZOS)
+            paste(img, row_flag, (x + 70, mid - row_flag.height // 2))
+        nick_color = ORANGE if row["is_target"] else PREMADE if row["is_premade"] else TXT
+        text(draw, (x + 126, mid), row["nickname"],
+             fit_text(draw, row["nickname"], "SemiBold", 28, columns[0][1] - x - 170), nick_color, "lm")
+        kd = row["kills"] / row["deaths"] if row["deaths"] else float(row["kills"])
+        values = [str(row["kills"]), str(row["deaths"]), str(row["assists"]),
+                  f"{kd:.2f}", f"{row['adr']:.0f}", str(row["hs"])]
+        for (label, col_x, _), value in zip(columns, values):
+            color = TXT
+            if label == "K/D":
+                color = GREEN if kd >= 1.1 else RED if kd < 0.9 else TXT
+            text(draw, (col_x, mid), value, font("Medium", 28), color, "mm")
+    return y + TEAM_H
+
+
+def draw_chips(draw, extra, x, y, width, title=True):
+    if title:
+        text(draw, (x + 8, y + 4), "STATYSTYKI MECZU", font("Bold", 24), MUTED)
+        y += 46
+    cx_, cy_ = x, y
+    for label, value in extra:
         cw = int(draw.textlength(label, font=font("Medium", 22))
                  + draw.textlength(value, font=font("Bold", 26)) + 44)
-        if cx_ + cw > W - 24:
-            cx_, cy_ = 24, cy_ + 62
+        if cx_ + cw > x + width:
+            cx_, cy_ = x, cy_ + 62
         draw.rounded_rectangle((cx_, cy_, cx_ + cw, cy_ + 50), 10, fill=PANEL)
         text(draw, (cx_ + 16, cy_ + 25), label, font("Medium", 22), MUTED, "lm")
         text(draw, (cx_ + cw - 16, cy_ + 25), value, font("Bold", 26), TXT, "rm")
         cx_ += cw + 12
+    return cy_ + 50
 
-    img = img.crop((0, 0, W, cy_ + 74))
+
+def to_png(img):
     buffer = io.BytesIO()
     img.save(buffer, "PNG", optimize=True)
     return buffer.getvalue()
+
+
+def render_card(data):
+    """Vertical layout. Returns PNG bytes; see faceit/newlast.py for the data shape."""
+    rating, sides, bars = player_metrics(data["stats"])
+    img = Image.new("RGB", (W, HEAD_H + 112 + 2 * (TEAM_H + 24) + 220), BG)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((0, 0, W, HEAD_H), fill=PANEL)
+    draw_player_panel(img, draw, data["player"], 0, 6, (AVATAR_W, HEAD_H - 6))
+    draw.rectangle((0, 0, W, 6), fill=ORANGE)
+    rx = AVATAR_W + 40
+    rw = W - rx - 40
+    draw_rating(draw, rx + rw // 2, 0, rating, sides, side_offset=260)
+    draw_bars(draw, bars, rx, 216, rw)
+    y = draw_match_strip(draw, data["match"], 24, HEAD_H + 18, W - 48) + 18
+    for index, team in enumerate(data["teams"]):
+        y = draw_team(img, draw, team, index, 24, y, W - 48) + 24
+    bottom = draw_chips(draw, data["extra"], 24, y, W - 48)
+    return to_png(img.crop((0, 0, W, bottom + 24)))
+
+
+WIDE_W = 1920
+LEFT_W = 640
+
+
+def render_card_wide(data):
+    """Horizontal layout (~16:10), which Discord shows much larger than a tall image."""
+    rating, sides, bars = player_metrics(data["stats"])
+    img = Image.new("RGB", (WIDE_W, 1400), BG)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
+
+    # left column: player, rating, bars
+    draw.rectangle((0, 6, LEFT_W, 1400), fill=PANEL)
+    draw_player_panel(img, draw, data["player"], 0, 6, (LEFT_W, 380))
+    y = draw_rating(draw, LEFT_W // 2, 390, rating, sides, side_offset=218)
+    left_bottom = draw_bars(draw, bars, 40, y + 20, LEFT_W - 80, columns=2, gap=60, row_h=128)
+    left_bottom = draw_mmr_panel(draw, data["match"].get("mmr"), 40, left_bottom + 6, LEFT_W - 80) + 28
+
+    # right column: match strip, teams, chips
+    rx, rw = LEFT_W + 28, WIDE_W - LEFT_W - 56
+    y = draw_match_strip(draw, data["match"], rx, 28, rw) + 20
+    for index, team in enumerate(data["teams"]):
+        y = draw_team(img, draw, team, index, rx, y, rw) + 20
+    right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False)
+
+    height = max(left_bottom, right_bottom + 28)
+    return to_png(img.crop((0, 0, WIDE_W, height)))
