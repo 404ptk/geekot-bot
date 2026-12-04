@@ -1,11 +1,15 @@
+import asyncio
+import io
 import json
+import logging
 import os
 from datetime import datetime, timedelta
-from urllib.parse import quote
 
 import discord
 from config.conf_faceit_live_settings import load_config
 from config.conf_faceit_weekly_settings import load_config as load_weekly_config
+
+logger = logging.getLogger(__name__)
 
 FACEIT_WEEKLY_STATS_FILE = "txt/faceit_weekly_stats.json"
 # If the bot runs in a different timezone than desired, adjust weekly summary
@@ -193,6 +197,24 @@ def calculate_weekly_metrics(matches, player_nickname=None):
     }
 
 
+MONTHS_GENITIVE = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca",
+                   "sierpnia", "września", "października", "listopada", "grudnia")
+
+
+def format_day(date):
+    """e.g. "16 listopada"."""
+    return f"{date.day} {MONTHS_GENITIVE[date.month - 1]}"
+
+
+def format_period(start, end):
+    """e.g. "16–22 listopada 2026" or "16 listopada – 4 grudnia 2026"."""
+    if (start.year, start.month) == (end.year, end.month):
+        return f"{start.day}–{end.day} {MONTHS_GENITIVE[end.month - 1]} {end.year}"
+    if start.year == end.year:
+        return f"{format_day(start)} – {format_day(end)} {end.year}"
+    return f"{format_day(start)} {start.year} – {format_day(end)} {end.year}"
+
+
 def elo_to_faceit_level(elo):
     if not isinstance(elo, int):
         return None
@@ -218,397 +240,134 @@ def elo_to_faceit_level(elo):
     return 1
 
 
-def create_weekly_stats_embed(start_ts, end_ts, snapshot_elos, title, description, guild=None, *, components=False, player_avatars=None):
+def _premade_stats(nick, matches, canonical_map):
+    """Share of games played with other tracked players and the most frequent partner."""
+    from faceit_utils import get_faceit_match_details
+
+    premade_games = 0
+    partners = {}
+    for match in matches:
+        match_id = match.get("stats", {}).get("Match Id")
+        details = get_faceit_match_details(match_id) if match_id else None
+        if not details:
+            continue
+        for team in details.get("teams", {}).values():
+            names = [p.get("nickname") or "" for p in team.get("players", [])]
+            if nick.lower() not in (n.lower() for n in names):
+                continue
+            found = [canonical_map[n.lower()] for n in names
+                     if n.lower() in canonical_map and n.lower() != nick.lower()]
+            if found:
+                premade_games += 1
+                for partner in found:
+                    partners[partner] = partners.get(partner, 0) + 1
+            break
+    share = premade_games / len(matches) * 100 if matches else 0
+    top = max(partners.items(), key=lambda item: item[1]) if partners else None
+    return share, top
+
+
+def collect_weekly_players(start_ts, end_ts, snapshot_elos):
+    """Blocking: weekly metrics of every tracked player who played in the period."""
     import faceit_utils as fu
-    from faceit.common import get_faceit_level_badge
 
-    embed = discord.Embed(
-        title=title,
-        description=description,
-        color=discord.Color.blue(),
-    )
-    # thumbnail from local images folder (sender must attach the file with name 'tygodniowka.png')
-    embed.set_thumbnail(url="attachment://tygodniowka.png")
-
-    # Cache for match details to avoid duplicate API calls
-    _match_details_cache = {}
-
-    player_stats_list = []
-    player_nicknames = load_config()['players']
-    canonical_map = {n.lower(): n for n in player_nicknames}
-
-    for nickname in player_nicknames:
+    nicknames = load_config()["players"]
+    canonical_map = {n.lower(): n for n in nicknames}
+    players = []
+    for nickname in nicknames:
         player_data = fu.get_faceit_player_data(nickname)
-        if not player_data:
+        if not player_data or not player_data.get("player_id"):
             continue
-
-        pid = player_data.get("player_id")
-        current_elo = player_data.get("games", {}).get("cs2", {}).get("faceit_elo", 0)
-
-        if not pid:
-            continue
-
-        matches = get_matches_in_period(pid, start_ts, end_ts)
+        matches = get_matches_in_period(player_data["player_id"], start_ts, end_ts)
         metrics = calculate_weekly_metrics(matches, player_nickname=nickname)
-
-        elo_diff_str = ""
-        elo_diff_val = 0
-        start_elo = snapshot_elos.get(nickname)
-        if not isinstance(start_elo, int):
-            start_elo = None
-
-        if start_elo is not None and isinstance(current_elo, int):
-            diff = current_elo - start_elo
-            elo_diff_val = diff
-            elo_diff_str = f"{start_elo} -> {current_elo} ({'+' if diff > 0 else ''}{diff})"
-        else:
-            elo_diff_str = f"{current_elo}"
-
-        player_stats_list.append(
-            {
-                "nick": nickname,
-                "avatar": player_data.get("avatar"),
-                "metrics": metrics,
-                "elo_str": elo_diff_str,
-                "elo_diff": elo_diff_val,
-                "start_elo": start_elo,
-                "current_elo": current_elo if isinstance(current_elo, int) else None,
-                "matches": matches,
-            }
-        )
-
-    player_stats_list.sort(key=lambda x: (x["metrics"]["count"] if x["metrics"] else -1), reverse=True)
-
-    for player in player_stats_list:
-        metrics = player["metrics"]
         if not metrics:
             continue
-
-        # --- Premade calculation ---
-        total = metrics['count']
-        premade_count = 0
-        per_partner = {}
-        per_partner_wins = {}
-
-        # helper to safely get match id from returned match object
-        def _get_match_id(m):
-            if not isinstance(m, dict):
-                return None
-
-            def _extract_from_dict(d):
-                if not isinstance(d, dict):
-                    return None
-                # direct priority checks
-                for key in ("match_id", "matchId", "matchID", "Match Id", "Match ID", "match id"):
-                    if key in d and d.get(key):
-                        return d.get(key)
-
-                # normalized key lookup: supports e.g. "Match Id", "match-id", "MATCH_ID"
-                for key, value in d.items():
-                    normalized = str(key).lower().replace("_", "").replace("-", "").replace(" ", "")
-                    if normalized == "matchid" and value:
-                        return value
-
-                # fallback: plain id (least specific)
-                if d.get("id"):
-                    return d.get("id")
-                return None
-
-            # top-level then nested objects commonly returned by Faceit endpoint
-            for container in (m, m.get("match"), m.get("stats"), m.get("match_stats")):
-                match_id = _extract_from_dict(container)
-                if match_id:
-                    return str(match_id)
-            return None
-
-        from faceit_utils import get_faceit_match_details
-
-        if total >= 1:
-            matches_to_check = player.get("matches", [])
-            for m in matches_to_check:
-                match_id = _get_match_id(m)
-                if not match_id:
-                    continue
-                try:
-                    details = get_faceit_match_details(match_id)
-                except Exception:
-                    details = None
-                if not details:
-                    continue
-
-                our_team_players = []
-                for team in details.get('teams', {}).values():
-                    for pl in team.get('players', []):
-                        nick = (pl.get('nickname') or '').lower()
-                        if nick == (player['nick'] or '').lower():
-                            our_team_players = [p.get('nickname') for p in team.get('players', []) if p.get('nickname')]
-                            break
-                    if our_team_players:
-                        break
-
-                if not our_team_players:
-                    continue
-
-                partners = []
-                for p in our_team_players:
-                    plow = (p or '').lower()
-                    if plow in canonical_map and plow != (player['nick'] or '').lower():
-                        partners.append(canonical_map[plow])
-
-                if partners:
-                    premade_count += 1
-                    is_win = str(m.get("stats", {}).get("Result", "")) == "1"
-                    for partner in partners:
-                        per_partner[partner] = per_partner.get(partner, 0) + 1
-                        if is_win:
-                            per_partner_wins[partner] = per_partner_wins.get(partner, 0) + 1
-
-        premade_percent = (premade_count / total * 100) if total > 0 else 0
-
-        partner_parts = []
-        for partner, cnt in sorted(per_partner.items(), key=lambda x: x[1], reverse=True)[:2]:
-            wins_with_partner = per_partner_wins.get(partner, 0)
-            wr_with_partner = (wins_with_partner / cnt * 100) if cnt > 0 else 0
-            partner_parts.append(f"{partner} ({cnt}) {wr_with_partner:.0f}%")
-
-        if partner_parts:
-            premade_line = f"PremQue: {premade_percent:.0f}% | " + " | ".join(partner_parts)
-        else:
-            premade_line = f"PremQue: {premade_percent:.0f}% |"
-
-        level_change_str = ""
-        start_level = elo_to_faceit_level(player.get("start_elo"))
-        current_level = elo_to_faceit_level(player.get("current_elo"))
-        if start_level and current_level and start_level != current_level:
-            start_badge = get_faceit_level_badge(guild, start_level)
-            current_badge = get_faceit_level_badge(guild, current_level)
-            level_change_str = f" {start_badge} -> {current_badge}"
-
-        line1 = f"ELO: {player['elo_str']} | Gier: {metrics['count']} | W: {metrics['wins']} L: {metrics['losses']}"
-        line2 = f"Śr. K/D: {metrics['kd']:.2f} | Śr. kille: {metrics['avg_kills']:.1f} | Śr. ADR: {metrics['avg_adr']:.1f}"
-        line3 = f"Clutche: {metrics.get('clutch_wr', 0):.0f}% ({metrics.get('clutch_count', 0)}) | Entry: {metrics.get('entry_wr', 0):.0f}% ({metrics.get('entry_count', 0)})"
-
-        all_lines_to_measure = [line1, line2, line3, premade_line]
-        if components:
-            value = (
-                f"**ELO** {player['elo_str']}\n"
-                f"**Gier** {metrics['count']} · **W** {metrics['wins']} · **L** {metrics['losses']}\n"
-                f"**Śr. K/D** {metrics['kd']:.2f} · **Śr. kille** {metrics['avg_kills']:.1f} · **Śr. ADR** {metrics['avg_adr']:.1f}\n"
-                f"**Clutche** {metrics.get('clutch_wr', 0):.0f}% ({metrics.get('clutch_count', 0)}) · "
-                f"**Entry** {metrics.get('entry_wr', 0):.0f}% ({metrics.get('entry_count', 0)})\n"
-                f"**PremQue** {premade_percent:.0f}%"
-                + (" · " + " · ".join(partner_parts) if partner_parts else "")
-            )
-            nickname = player['nick']
-            profile_url = f"https://www.faceit.com/en/players/{quote(nickname, safe='')}"
-            # A hyphen inside a link label cannot start a Markdown list.
-            display_nickname = discord.utils.escape_markdown(nickname).replace("\\-", "-")
-            field_name = f"👤 [{display_nickname}]({profile_url}){level_change_str}"
-            embed.add_field(name=field_name, value=value, inline=False)
-            avatar = player.get("avatar")
-            if player_avatars is not None and isinstance(avatar, str) and avatar.startswith(("https://", "http://")):
-                player_avatars[field_name] = avatar
-            continue
-
-        computed_max = max((len(ln) for ln in all_lines_to_measure), default=0)
-        MAX_LINE_LEN = 100
-        global_max = min(computed_max, MAX_LINE_LEN)
-
-        def _truncate(s):
-            if len(s) <= global_max:
-                return s
-            return s[: max(0, global_max - 3)] + "..."
-
-        def _pad_trail(s):
-            return s + ' ' * (global_max - len(s))
-
-        line1 = _pad_trail(_truncate(line1))
-        line2 = _pad_trail(_truncate(line2))
-        line3 = _pad_trail(_truncate(line3))
-        premade_line = _pad_trail(_truncate(premade_line))
-
-        value = (
-            f"`{line1}`"
-            f"\n`{line2}`"
-            f"\n`{line3}`"
-            f"\n`{premade_line}`"
-        )
-        embed.add_field(name=f"👤 {player['nick']}{level_change_str}", value=value, inline=False)
-
-    embed.set_footer(text="• Aby być na liście, zagraj co najmniej jedną grę w tygodniu.")
-
-    active_players = [player for player in player_stats_list if player["metrics"]]
-
-    if active_players:
-        def _player_score(p):
-            m = p.get("metrics", {}) or {}
-            return m.get("kd", 0) * 100 + m.get("avg_adr", 0) + m.get("avg_kills", 0) * 10
-
-        goat = max(active_players, key=_player_score)
-        embed.add_field(
-            name="🐐 GOAT tygodnia",
-            value=f"{goat['nick']} | K/D: {goat['metrics']['kd']:.2f} | ADR: {goat['metrics']['avg_adr']:.1f}",
-            inline=True,
-        )
-
-        troll = min(active_players, key=_player_score)
-        embed.add_field(
-            name="🤡 Troll tygodnia",
-            value=f"{troll['nick']} | K/D: {troll['metrics']['kd']:.2f} | ADR: {troll['metrics']['avg_adr']:.1f}",
-            inline=True,
-        )
-
-        embed.add_field(name="", value="", inline=False)
-
-        bezrobotny = max(active_players, key=lambda p: p["metrics"]["count"])
-        embed.add_field(
-            name="🛌 Bezrobotny tygodnia",
-            value=f"{bezrobotny['nick']} | Gier: {bezrobotny['metrics']['count']}",
-            inline=True,
-        )
-
-        negative_diffs = [player for player in active_players if player["elo_diff"] < 0]
-        if negative_diffs:
-            syzyf = min(negative_diffs, key=lambda p: p["elo_diff"])
-            embed.add_field(
-                name="🪨 Syzyf tygodnia",
-                value=f"{syzyf['nick']} | {syzyf['elo_diff']}",
-                inline=True,
-            )
-        else:
-            embed.add_field(name="", value="", inline=True)
-
-        embed.add_field(name="", value="", inline=False)
-
-        best_adr = max(active_players, key=lambda p: p["metrics"]["avg_adr"])
-        embed.add_field(
-            name="🔫 Najlepszy ADR",
-            value=f"{best_adr['nick']} | {best_adr['metrics']['avg_adr']:.1f}",
-            inline=True,
-        )
-
-        most_kills_avg = max(active_players, key=lambda p: p["metrics"]["avg_kills"])
-        embed.add_field(
-            name="💀 Najwięcej zabójstw (śr.)",
-            value=f"{most_kills_avg['nick']} | {most_kills_avg['metrics']['avg_kills']:.1f}",
-            inline=True,
-        )
-
-        embed.add_field(name="", value="", inline=False)
-
-        entry_fragging_players = [p for p in active_players if p["metrics"]["entry_count"] > 0]
-        if entry_fragging_players:
-            entry_fragger = max(entry_fragging_players, key=lambda p: p["metrics"]["entry_wr"] * p["metrics"]["entry_count"])
-            embed.add_field(
-                name="📍 Entry Fragger",
-                value=f"{entry_fragger['nick']} | {entry_fragger['metrics']['entry_wr']:.0f}% ({entry_fragger['metrics']['entry_count']})",
-                inline=True,
-            )
-
-        clutching_players = [p for p in active_players if p["metrics"]["clutch_count"] > 0]
-        if clutching_players:
-            clutcher = max(clutching_players, key=lambda p: p["metrics"]["clutch_wr"] * p["metrics"]["clutch_count"])
-            embed.add_field(
-                name="🔥 Clutcher",
-                value=f"{clutcher['nick']} | {clutcher['metrics']['clutch_wr']:.0f}% ({clutcher['metrics']['clutch_count']})",
-                inline=True,
-            )
-
-    return embed
+        cs2 = player_data.get("games", {}).get("cs2", {})
+        elo = cs2.get("faceit_elo") if isinstance(cs2.get("faceit_elo"), int) else None
+        start_elo = snapshot_elos.get(nickname) if isinstance(snapshot_elos.get(nickname), int) else None
+        premade, partner = _premade_stats(nickname, matches, canonical_map)
+        players.append({
+            "nick": nickname, "avatar": player_data.get("avatar"),
+            "level": elo_to_faceit_level(elo) or cs2.get("skill_level"),
+            "elo": elo, "elo_diff": elo - start_elo if elo is not None and start_elo is not None else None,
+            "games": metrics["count"], "wins": metrics["wins"], "losses": metrics["losses"],
+            "kd": metrics["kd"], "adr": metrics["avg_adr"], "avg_kills": metrics["avg_kills"],
+            "entry_wr": metrics["entry_wr"], "entry_count": metrics["entry_count"],
+            "clutch_wr": metrics["clutch_wr"], "clutch_count": metrics["clutch_count"],
+            "premade": premade, "partner": partner,
+        })
+    players.sort(key=lambda p: p["games"], reverse=True)
+    return players
 
 
-def build_weekly_summary_views(embed, player_avatars=None):
-    """Render the test report without dropping fields or exceeding V2 limits."""
-    heading = f"## {embed.title}\n{embed.description}"
-    blocks = []
-    awards = []
-    for field in embed.fields:
-        if not field.name or not field.value:
-            continue
-        if not field.name.startswith("👤"):
-            awards.append((field.name, field.value))
-            continue
-        blocks.append((f"### {field.name}\n{field.value}", (player_avatars or {}).get(field.name)))
-    if awards:
-        award_text = "\n".join(f"**{name}** — {value}" for name, value in awards)
-        blocks.append((f"## 🏆 Wyróżnienia tygodnia\n{award_text}", None))
-    blocks.append((f"-# {embed.footer.text}", None))
+def weekly_awards(players):
+    """(label, nick, value, colour, twemoji code) for the awards column; same rules as the old text summary."""
+    from faceit.last_card import CT_COL, GREEN, ORANGE, RED, YELLOW
 
-    views = []
-    header = discord.ui.TextDisplay(heading)
-    if os.path.isfile("images/ranking/tygodniowka.png"):
-        header = discord.ui.Section(
-            header,
-            accessory=discord.ui.Thumbnail("attachment://tygodniowka.png"),
-        )
-    children = [header]
-    text_length = len(heading)
-    component_count = 4 if isinstance(header, discord.ui.Section) else 2
+    if not players:
+        return []
 
-    def finish_page():
-        view = discord.ui.LayoutView(timeout=None)
-        view.add_item(discord.ui.Container(*children, accent_color=discord.Color.orange()))
-        views.append(view)
+    def score(p):
+        return p["kd"] * 100 + p["adr"] + p["avg_kills"] * 10
 
-    for block, avatar in blocks:
-        block_components = 4 if avatar else 2
-        # Leave room below Discord's 4000-character and 40-component limits.
-        if text_length + len(block) > 3800 or component_count + block_components > 38:
-            finish_page()
-            continuation = "## 📅 Podsumowanie Tygodnia Faceit · ciąg dalszy"
-            children = [discord.ui.TextDisplay(continuation)]
-            text_length = len(continuation)
-            component_count = 2
-        item = discord.ui.TextDisplay(block)
-        if avatar:
-            item = discord.ui.Section(
-                item,
-                accessory=discord.ui.Thumbnail(avatar, description="Avatar gracza FACEIT"),
-            )
-        children.extend([discord.ui.Separator(), item])
-        text_length += len(block)
-        component_count += block_components
-    finish_page()
-    return views
+    goat, troll = max(players, key=score), min(players, key=score)
+    awards = [
+        ("GOAT TYGODNIA", goat["nick"], f"{goat['kd']:.2f} K/D", GREEN, "1f410"),
+        ("TROLL TYGODNIA", troll["nick"], f"{troll['kd']:.2f} K/D", RED, "1f921"),
+    ]
+    busiest = max(players, key=lambda p: p["games"])
+    awards.append(("BEZROBOTNY TYGODNIA", busiest["nick"], f"{busiest['games']} gier", YELLOW, "1f6cc"))
+    losers = [p for p in players if p["elo_diff"] is not None and p["elo_diff"] < 0]
+    if losers:
+        syzyf = min(losers, key=lambda p: p["elo_diff"])
+        awards.append(("SYZYF TYGODNIA", syzyf["nick"], f"{syzyf['elo_diff']} ELO", RED, "1faa8"))
+    best_adr = max(players, key=lambda p: p["adr"])
+    awards.append(("NAJLEPSZY ADR", best_adr["nick"], f"{best_adr['adr']:.1f}", ORANGE, "1f52b"))
+    killer = max(players, key=lambda p: p["avg_kills"])
+    awards.append(("NAJWIĘCEJ KILLI / MECZ", killer["nick"], f"{killer['avg_kills']:.1f}", ORANGE, "1f480"))
+    entry = [p for p in players if p["entry_count"]]
+    if entry:
+        best = max(entry, key=lambda p: p["entry_wr"] * p["entry_count"])
+        awards.append(("ENTRY FRAGGER", best["nick"], f"{best['entry_wr']:.0f}% z {best['entry_count']}", CT_COL, "1f4cd"))
+    clutch = [p for p in players if p["clutch_count"]]
+    if clutch:
+        best = max(clutch, key=lambda p: p["clutch_wr"] * p["clutch_count"])
+        awards.append(("CLUTCHER", best["nick"], f"{best['clutch_wr']:.0f}% z {best['clutch_count']}", CT_COL, "1f525"))
+    return awards
 
 
-async def generate_weekly_summary(client, channel_id=None, guild=None, *, components=False, previous_weeks=0):
+def build_weekly_image(start_ts, end_ts, snapshot_elos, period):
+    """Blocking: collects the week's data and renders it as PNG bytes."""
+    from faceit.weekly_card import render_weekly
+
+    players = collect_weekly_players(start_ts, end_ts, snapshot_elos)
+    return render_weekly({"period": period, "players": players, "awards": weekly_awards(players)})
+
+
+async def generate_weekly_summary(client, channel_id=None, guild=None, *, previous_weeks=0):
     """
-    Generate the current calendar week plus up to two preceding weeks.
-    ELO comparison uses the saved snapshot, whose date is shown separately.
+    Image for the current calendar week plus up to two preceding weeks.
+    ELO comparison uses the saved snapshot, whose date is shown in the period line.
     """
     if type(previous_weeks) is not int or not 0 <= previous_weeks <= 2:
         raise ValueError("Liczba poprzednich tygodni musi wynosić 0, 1 lub 2.")
     weekly_stats = load_weekly_stats()
-
     if not weekly_stats:
         return None
 
-    last_snapshot_date_str = weekly_stats.get("date")
     snapshot_elos = weekly_stats.get("stats", {})
-
     end_dt = datetime.now()
     start_dt = (end_dt - timedelta(days=end_dt.weekday(), weeks=previous_weeks)).replace(
         hour=0, minute=0, second=0, microsecond=0,
     )
-    description = f"Statystyki za okres: {start_dt.strftime('%Y-%m-%d')} - {end_dt.strftime('%Y-%m-%d')}"
+    period = format_period(start_dt, end_dt)
     if snapshot_elos:
-        description += f"\nELO porównane z zapisem z dnia {last_snapshot_date_str or 'nieznanego'}."
-    start_ts = start_dt.timestamp()
-    end_ts = end_dt.timestamp()
-
-    player_avatars = {} if components else None
-    embed = create_weekly_stats_embed(
-        start_ts,
-        end_ts,
-        snapshot_elos,
-        "📅 **Podsumowanie Tygodnia Faceit**",
-        description,
-        guild=guild,
-        components=components,
-        player_avatars=player_avatars,
-    )
-    return build_weekly_summary_views(embed, player_avatars) if components else embed
+        try:
+            snapshot_day = format_day(datetime.strptime(weekly_stats.get("date") or "", "%Y-%m-%d"))
+        except ValueError:
+            snapshot_day = "?"
+        period += f"  ·  ELO od {snapshot_day}"
+    return await asyncio.to_thread(build_weekly_image, start_dt.timestamp(), end_dt.timestamp(), snapshot_elos, period)
 
 
 async def run_weekly_summary_if_due(client, today=None):
@@ -655,22 +414,13 @@ async def run_weekly_summary_if_due(client, today=None):
     end_ts = adjusted.timestamp()
     snapshot_elos = weekly_stats.get("stats", {})
 
-    embed = create_weekly_stats_embed(
-        start_ts,
-        end_ts,
-        snapshot_elos,
-        "📅 **Podsumowanie Tygodnia Faceit**",
-        f"Statystyki za okres: {start_dt.strftime('%d-%m-%Y')} - {adjusted_date_str}",
-        guild=channel.guild,
-    )
-
-    if not embed:
-        return
-
+    period = format_period(start_dt, adjusted)
     try:
-        await channel.send(file=discord.File('images/ranking/tygodniowka.png'), embed=embed)
+        png = await asyncio.to_thread(build_weekly_image, start_ts, end_ts, snapshot_elos, period)
+        await channel.send(file=discord.File(io.BytesIO(png), filename="tygodniowka.png"))
     except Exception:
-        await channel.send(embed=embed)
+        logger.exception("Weekly summary failed")
+        return
 
     new_snapshot = {}
     for nick in load_config()['players']:

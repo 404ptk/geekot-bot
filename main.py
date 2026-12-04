@@ -1,3 +1,4 @@
+import io
 import discord
 import os
 import re
@@ -472,15 +473,9 @@ async def on_message(message):
         try:
             from faceit.tygodniowka import generate_weekly_summary
 
-            views = await generate_weekly_summary(
-                client, guild=message.guild, components=True, previous_weeks=previous_weeks,
-            )
-            if views:
-                for index, view in enumerate(views):
-                    files = []
-                    if index == 0 and os.path.isfile('images/ranking/tygodniowka.png'):
-                        files.append(discord.File('images/ranking/tygodniowka.png'))
-                    await message.channel.send(view=view, files=files, allowed_mentions=discord.AllowedMentions.none())
+            png = await generate_weekly_summary(client, guild=message.guild, previous_weeks=previous_weeks)
+            if png:
+                await message.channel.send(file=discord.File(io.BytesIO(png), filename='tygodniowka.png'))
             else:
                 await message.channel.send("Brak zapisanych danych tygodniowych.", delete_after=10)
         except Exception as e:
