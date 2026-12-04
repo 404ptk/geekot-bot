@@ -1,3 +1,4 @@
+import io
 import discord
 import os
 import re
@@ -22,6 +23,9 @@ from commands import challenges as challenges_module
 from commands import mod as mod_module
 from commands import minecraft
 import faceit_utils
+from commands.member_counter import setup_member_counter
+from commands.ranga import setup_ranga_commands
+from commands.quote import setup_quote_commands
 import masny_utils
 from commands import steam as steam_module
 from commands import relations as relations_module
@@ -150,13 +154,6 @@ save_json(user_stats, STATS_FILE)
 save_json(user_stats_history, STATS_HISTORY_FILE)
 
 
-def polaczenie_label(count: int) -> str:
-    if count == 1:
-        return "połączenie"
-    elif 2 <= count <= 4:
-        return "połączenia"
-    else:
-        return "połączeń"
 
 GUILD_ID = 551503797067710504
 
@@ -221,6 +218,9 @@ async def on_ready():
         ("YouTube Shorts", youtube_shorts_module.setup_youtube_shorts(client, client.tree, guild_id=GUILD_ID)),
         ("Drive daily memory", drive_daily_module.setup_drive_daily(client, client.tree, guild_id=GUILD_ID)),
         ("Jobs watcher", setup_jobs_watch(client, client.tree, guild_id=GUILD_ID)),
+        ("Member counter", setup_member_counter(client)),
+        ("Ranga command", setup_ranga_commands(client, client.tree, guild_id=GUILD_ID)),
+        ("Quote commands", setup_quote_commands(client, client.tree, guild_id=GUILD_ID)),
     ]
 
     for step_name, step_coroutine in startup_steps:
@@ -244,6 +244,18 @@ async def on_ready():
 
 channel_id = 1346496307023581274  # anty-plaster
 # Obsługa wiadomości użytkowników
+@client.event
+async def on_member_join(member: discord.Member):
+    from commands.welcome import announce_member
+    await announce_member(member, joining=True)
+
+
+@client.event
+async def on_member_remove(member: discord.Member):
+    from commands.welcome import announce_member
+    await announce_member(member, joining=False)
+
+
 @client.event
 async def on_presence_update(before: discord.Member, after: discord.Member):
     global user_stats
@@ -350,84 +362,19 @@ async def on_message(message):
             await message.channel.send(f"❌ Błąd podczas czyszczenia komend: {e}")
 
     if message.content == "!infoplaster" and message.channel.id == 1346496307023581274:
-        stats = load_json(STATS_FILE)
-        history = load_json(STATS_HISTORY_FILE)
+        from commands.plaster_card import render_plaster
 
-        last_7_days = sorted(stats.items(), key=lambda x: x[0], reverse=True)[:7]
-        max_day = max(last_7_days, key=lambda x: x[1])
-        nonzero_history = {k: v for k, v in history.items() if v > 0}
-        history_max = max(nonzero_history.items(), key=lambda x: x[1]) if nonzero_history else ("Brak", 0)
-
-        dni_tygodnia = {
-            "Monday": "Poniedziałek",
-            "Tuesday": "Wtorek",
-            "Wednesday": "Środa",
-            "Thursday": "Czwartek",
-            "Friday": "Piątek",
-            "Saturday": "Sobota",
-            "Sunday": "Niedziela"
-        }
-
-        miesiace = {
-            "January": "stycznia",
-            "February": "lutego",
-            "March": "marca",
-            "April": "kwietnia",
-            "May": "maja",
-            "June": "czerwca",
-            "July": "lipca",
-            "August": "sierpnia",
-            "September": "września",
-            "October": "października",
-            "November": "listopada",
-            "December": "grudnia",
-        }
-
-        embed = discord.Embed(
-            title=f"📊 Statystyki połączeń: {TARGET_USER_NAME}",
-            color=discord.Color.green()
-        )
-
-        max_value = max(count for _, count in last_7_days)
-        bar_max_width = 20  # maksymalna długość paska w znakach
-
-        for day, count in last_7_days:
-            date_obj = datetime.strptime(day, "%Y-%m-%d")
-            weekday_en = date_obj.strftime("%A")
-            month_en = date_obj.strftime("%B")
-            weekday_pl = dni_tygodnia.get(weekday_en, weekday_en)
-            month_pl = miesiace.get(month_en, month_en)
-            day_str = f"{date_obj.day} {month_pl} ({weekday_pl})"
-
-            # Tworzenie paska wykresu ASCII
-            bar_length = int((count / max_value) * bar_max_width) if max_value > 0 else 0
-            bar = "█" * bar_length + "░" * (bar_max_width - bar_length)
-
-            embed.add_field(
-                name=day_str,
-                value=f"-> {count} {polaczenie_label(count)}\n{bar}",
-                inline=False
-            )
-
-        embed.add_field(
-            name="📈 Najwięcej połączeń w ostatnim tygodniu",
-            value=f"{max_day[0]} – {max_day[1]} razy",
-            inline=False,
-        )
-        embed.add_field(
-            name="🏆 Najaktywniejszy dzień w historii *(od 2025-03-13)*",
-            value=f"{history_max[0]} – {history_max[1]} razy",
-            inline=False,
-        )
-
-        # Pobierz obiekt użytkownika
-        guild = message.guild
-        target_member = discord.utils.get(guild.members, name=TARGET_USER_NAME)
-
-        if target_member and target_member.avatar:
-            embed.set_thumbnail(url=target_member.avatar.url)
-
-        await message.channel.send(embed=embed)
+        target_member = discord.utils.get(message.guild.members, name=TARGET_USER_NAME)
+        avatar_bytes = None
+        if target_member:
+            try:
+                avatar_bytes = await target_member.display_avatar.replace(size=512).read()
+            except discord.HTTPException:
+                avatar_bytes = None
+        name = target_member.display_name if target_member else TARGET_USER_NAME
+        # the history file keeps every day since tracking started
+        png = await asyncio.to_thread(render_plaster, load_json(STATS_HISTORY_FILE), name, avatar_bytes)
+        await message.channel.send(file=discord.File(io.BytesIO(png), filename="infoplaster.png"))
 
     # Własny on_message wyłącza automatyczne przetwarzanie prefix commands.
     # Musimy jawnie przekazać wiadomość do commands.Bot, m.in. dla !updatecs.
@@ -472,15 +419,9 @@ async def on_message(message):
         try:
             from faceit.tygodniowka import generate_weekly_summary
 
-            views = await generate_weekly_summary(
-                client, guild=message.guild, components=True, previous_weeks=previous_weeks,
-            )
-            if views:
-                for index, view in enumerate(views):
-                    files = []
-                    if index == 0 and os.path.isfile('images/ranking/tygodniowka.png'):
-                        files.append(discord.File('images/ranking/tygodniowka.png'))
-                    await message.channel.send(view=view, files=files, allowed_mentions=discord.AllowedMentions.none())
+            png = await generate_weekly_summary(client, guild=message.guild, previous_weeks=previous_weeks)
+            if png:
+                await message.channel.send(file=discord.File(io.BytesIO(png), filename='tygodniowka.png'))
             else:
                 await message.channel.send("Brak zapisanych danych tygodniowych.", delete_after=10)
         except Exception as e:

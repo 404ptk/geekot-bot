@@ -2,21 +2,20 @@ from bot_health import monitor, failure as health_failure, skip as health_skip
 import io
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Dict, List, Optional, Tuple
 
 import discord
 import requests
 from discord.ext import tasks
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
-from faceit.common import format_faceit_form
-from config.conf_faceit_live_settings import load_config, DEFAULT_CHANNEL_ID
+from config.conf_faceit_live_settings import load_config
 
 
 # Live z grafiką (ten sam kanał co stary embed; odświeżanie co 5 min)
 FACEIT_LIVE_IMAGE_STATE_FILE = "txt/discordfaceit_live_image.json"
-FACEIT_LIVE_IMAGE_CHANNEL_ID = DEFAULT_CHANNEL_ID
 AVATAR_CACHE_DIR = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "images", "faceit_avatars")
 )
@@ -25,30 +24,7 @@ AVATAR_CACHE_META_FILE = "txt/faceit_avatar_cache.json"
 CLIENT_REF = None
 _live_image_lock = None
 
-FC_LVL_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "images", "fc-lvl"))
-FACEIT_LOGO_PATH = os.path.join(FC_LVL_DIR, "faceitlogo.webp")
-EMOJI_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "images", "emoji"))
-FIRE_EMOJI_PATH = os.path.join(EMOJI_DIR, "fire.png")
-CRY_EMOJI_PATH = os.path.join(EMOJI_DIR, "cry.png")
 DEFAULT_AVATAR_URL = "https://www.faceit.com/static/img/avatar.png"
-
-# Faceit-inspired dark palette
-COLOR_BG = (22, 22, 24, 255)
-COLOR_PANEL = (30, 30, 34, 255)
-COLOR_ROW = (38, 38, 44, 255)
-COLOR_ROW_ALT = (34, 34, 40, 255)
-COLOR_TEXT = (240, 240, 242, 255)
-COLOR_MUTED = (140, 140, 150, 255)
-COLOR_LABEL = (170, 170, 180, 255)
-COLOR_ORANGE = (255, 85, 0, 255)
-COLOR_WIN = (57, 211, 83, 255)
-COLOR_LOSS = (240, 80, 80, 255)
-COLOR_NEUTRAL = (90, 90, 98, 255)
-COLOR_GOLD = (255, 200, 87, 255)
-COLOR_SILVER = (192, 202, 216, 255)
-COLOR_BRONZE = (205, 127, 50, 255)
-
-
 
 
 def load_faceit_live_image_state():
@@ -155,29 +131,14 @@ def collect_discordfaceit_player_stats():
             pid = player_data.get("player_id")
             avatar = player_data.get("avatar") or DEFAULT_AVATAR_URL
 
-            last_matches_str = "N/A"
             outcomes: List[str] = []
-            streak_emoji = ""
             if pid:
                 matches = fu.get_faceit_player_matches(pid, limit=5)
                 if matches is None:
                     health_failure("Nie udało się pobrać historii meczów Faceit.")
-                if matches:
-                    for match in matches:
-                        result = match.get("stats", {}).get("Result")
-                        if result == "1":
-                            outcomes.append("W")
-                        elif result == "0":
-                            outcomes.append("L")
-                        else:
-                            outcomes.append("?")
-                    last_matches_str = "/".join(outcomes)
-
-                    if len(outcomes) >= 3:
-                        if outcomes[:3] == ["W", "W", "W"]:
-                            streak_emoji = " 🔥"
-                        elif outcomes[:3] == ["L", "L", "L"]:
-                            streak_emoji = " 😭"
+                for match in matches or []:
+                    result = match.get("stats", {}).get("Result")
+                    outcomes.append("W" if result == "1" else "L" if result == "0" else "?")
 
             player_stats.append(
                 {
@@ -187,55 +148,11 @@ def collect_discordfaceit_player_stats():
                     "elo": player_elo if isinstance(player_elo, int) else 0,
                     "avatar": avatar,
                     "outcomes": outcomes,
-                    "last_matches_raw": last_matches_str,
-                    "last_matches": format_faceit_form(outcomes) if outcomes else "⚪",
-                    "streak_emoji": streak_emoji,
                 }
             )
 
     player_stats.sort(key=lambda x: (x["elo"], x["level"]), reverse=True)
     return player_stats
-
-
-
-
-def _load_font(size: int, *, weight: str = "regular") -> ImageFont.ImageFont:
-    base = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "images", "font"))
-    weight = weight.lower()
-    inter_map = {
-        "bold": "Inter-Bold.ttf",
-        "semibold": "Inter-SemiBold.ttf",
-        "medium": "Inter-Medium.ttf",
-        "regular": "Inter-Regular.ttf",
-    }
-    preferred = [
-        os.path.join(base, "inter", inter_map.get(weight, "Inter-Regular.ttf")),
-        os.path.join(base, "inter", "Inter-Medium.ttf"),
-        os.path.join(base, "inter", "Inter-Regular.ttf"),
-        os.path.join(base, "roboto", "Roboto-Medium.ttf"),
-        r"C:\Windows\Fonts\segoeui.ttf",
-        r"C:\Windows\Fonts\arial.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    for path in preferred:
-        if os.path.isfile(path):
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                continue
-    return ImageFont.load_default()
-
-
-def _text_size(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> Tuple[int, int]:
-    bbox = draw.textbbox((0, 0), text, font=font)
-    return bbox[2] - bbox[0], bbox[3] - bbox[1]
-
-
-def _draw_rounded_rect(draw: ImageDraw.ImageDraw, box, radius: int, fill=None, outline=None, width: int = 1):
-    try:
-        draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
-    except Exception:
-        draw.rectangle(box, fill=fill, outline=outline, width=width)
 
 
 def _circle_crop(img: Image.Image, size: int) -> Image.Image:
@@ -275,253 +192,138 @@ def _get_player_avatar(player: dict, size: int) -> Image.Image:
     return _fetch_avatar(player.get("avatar"), size)
 
 
-def _load_level_icon(level: int, size: int) -> Image.Image:
-    path = os.path.join(FC_LVL_DIR, f"{int(level)}.png") if 1 <= int(level) <= 10 else None
-    if path and os.path.isfile(path):
-        try:
-            return Image.open(path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-        except Exception:
-            pass
-    placeholder = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(placeholder)
-    draw.ellipse((1, 1, size - 2, size - 2), fill=(50, 50, 56, 255), outline=COLOR_MUTED)
-    return placeholder
+LIVE_W = 1400
+LIVE_ROW_H = 104
+GOLD, SILVER, BRONZE = (255, 200, 87), (192, 202, 216), (205, 127, 50)
 
 
-def _load_faceit_logo(size: int) -> Optional[Image.Image]:
-    if not os.path.isfile(FACEIT_LOGO_PATH):
-        return None
-    try:
-        return Image.open(FACEIT_LOGO_PATH).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-    except Exception:
-        return None
-
-
-def _rank_color(place: int) -> tuple:
-    if place == 1:
-        return COLOR_GOLD
-    if place == 2:
-        return COLOR_SILVER
-    if place == 3:
-        return COLOR_BRONZE
-    return COLOR_MUTED
-
-
-def _format_delta(delta: int) -> Tuple[str, tuple]:
-    if delta > 0:
-        return f"+{delta}", COLOR_WIN
-    if delta < 0:
-        return str(delta), COLOR_LOSS
-    return "0", COLOR_MUTED
-
-
-def _form_dots_width(count: int, scale: int) -> int:
-    r = 18 * scale
-    gap = 10 * scale
-    n = max(0, min(5, count))
-    if n == 0:
-        return 0
-    return n * (2 * r) + (n - 1) * gap
-
-
-def _draw_form_dots(draw: ImageDraw.ImageDraw, x: int, y: int, outcomes: List[str], scale: int) -> int:
-    """Draw form dots; returns total width used."""
-    r = 18 * scale
-    gap = 10 * scale
-    for i, outcome in enumerate(outcomes[:5]):
-        cx = x + i * (2 * r + gap) + r
-        if outcome == "W":
-            fill = COLOR_WIN
-        elif outcome == "L":
-            fill = COLOR_LOSS
-        else:
-            fill = COLOR_NEUTRAL
-        draw.ellipse((cx - r, y - r, cx + r, y + r), fill=fill)
-    return _form_dots_width(len(outcomes[:5]), scale)
-
-
-def _load_streak_icon(kind: str, size: int) -> Optional[Image.Image]:
-    path = FIRE_EMOJI_PATH if kind == "win" else CRY_EMOJI_PATH
-    if not os.path.isfile(path):
-        return None
-    try:
-        return Image.open(path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-    except Exception:
-        return None
+def _streak(outcomes: List[str]) -> Tuple[int, str]:
+    """Length and kind ("W"/"L") of the current streak, newest match first."""
+    if not outcomes or outcomes[0] not in ("W", "L"):
+        return 0, ""
+    count = 0
+    for outcome in outcomes:
+        if outcome != outcomes[0]:
+            break
+        count += 1
+    return count, outcomes[0]
 
 
 def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.BytesIO:
-    """Render FACEIT LIVE ranking as a modern dark PNG."""
+    """Render FACEIT LIVE ranking in the same style as /last, /faceit and the weekly summary."""
     import faceit_utils as fu
+    from faceit.last_card import (BG, CT_COL, GREEN, GREY, MUTED, ORANGE, PANEL, PANEL2, RED, TXT,
+                                  font, level_icon, nick_font, paste, text, to_png)
+    from faceit.weekly_card import FACEIT_LOGO, draw_icon, mix
 
     if player_stats is None:
         player_stats = collect_discordfaceit_player_stats()
-
     refresh_avatar_cache_if_needed(player_stats)
 
+    warsaw_now = datetime.now(ZoneInfo("Europe/Warsaw"))
     daily_stats = fu.load_daily_stats()
-    current_date = datetime.now().strftime("%Y-%m-%d")
     daily_map: Dict[str, int] = {}
-    if daily_stats.get("date") == current_date:
+    if daily_stats.get("date") == datetime.now().strftime("%Y-%m-%d"):
         for key, value in (daily_stats.get("stats") or {}).items():
             daily_map[str(key).lower()] = int(value)
 
     rows = player_stats
-    scale = 2
-    pad = 28 * scale
-    header_h = 76 * scale
-    col_header_h = 48 * scale
-    row_h = 100 * scale
-    row_gap = 10 * scale
-    panel_pad = 16 * scale
-    radius = 16 * scale
-    # Ikony prawie do krawędzi wiersza (~8px luzu z każdej strony)
-    avatar_size = 84 * scale
-    level_size = 84 * scale
-    logo_size = 48 * scale
-    streak_size = 56 * scale
-
-    # Szeroki layout — nie zwężamy pod Discorda
-    width = 1400 * scale
-    footer_h = 52 * scale
-    rows_h = max(1, len(rows)) * row_h + max(0, len(rows) - 1) * row_gap
-    height = pad + header_h + col_header_h + rows_h + panel_pad * 2 + footer_h + pad
-
-    img = Image.new("RGBA", (width, height), COLOR_BG)
+    width, pad = LIVE_W, 28
+    header_h = 118
+    table_top = header_h + 24
+    table_h = 64 + LIVE_ROW_H * max(1, len(rows)) + 10
+    height = table_top + table_h + pad
+    img = Image.new("RGB", (width, height), BG)
     draw = ImageDraw.Draw(img)
 
-    font_title = _load_font(44 * scale, weight="bold")
-    font_col = _load_font(24 * scale, weight="semibold")
-    font_rank = _load_font(36 * scale, weight="bold")
-    font_nick = _load_font(42 * scale, weight="semibold")
-    font_elo = _load_font(42 * scale, weight="bold")
-    font_delta = _load_font(40 * scale, weight="semibold")
-    font_footer = _load_font(28 * scale, weight="semibold")
+    # header: a full-width band at the very top (it is the header, not a panel under one)
+    inner = width - 2 * pad
+    band = Image.new("RGB", (width, header_h), PANEL)
+    if FACEIT_LOGO.exists():
+        logo = Image.open(FACEIT_LOGO).convert("RGBA").resize((220, 220), Image.LANCZOS)
+        logo.putalpha(logo.getchannel("A").point(lambda v: int(v * 0.13)))
+        band.paste(logo, (pad + 330, -46), logo)
+    img.paste(band, (0, 0))
+    draw.rectangle((0, 0, width, 6), fill=ORANGE)
+    title_font = nick_font(48)
+    text(draw, (pad + 24, 66), "FACEIT ", title_font, TXT, "ls")
+    text(draw, (pad + 24 + draw.textlength("FACEIT ", font=title_font), 66), "LIVE", title_font, ORANGE, "ls")
+    text(draw, (pad + 24, 94), f"{len(rows)} graczy  ·  ranking według ELO", font("Medium", 22), MUTED, "lm")
+    right = pad + inner - 24
+    text(draw, (right, 50), warsaw_now.strftime("%H:%M"), font("Bold", 40), TXT, "rm")
+    text(draw, (right, 90), "odświeżanie co 5 min", font("Medium", 20), MUTED, "rm")
+    time_w = draw.textlength(warsaw_now.strftime("%H:%M"), font=font("Bold", 40))
+    dot_x = right - time_w - 22
+    draw.ellipse((dot_x - 8, 42, dot_x + 8, 58), fill=RED)
 
-    # Header — tylko logo + tytuł
-    logo = _load_faceit_logo(logo_size)
-    title = "FACEIT LIVE"
-    title_x = pad
-    if logo:
-        logo_y = pad + (header_h - logo_size) // 2
-        img.paste(logo, (pad, logo_y), logo)
-        title_x = pad + logo_size + 14 * scale
-    draw.text((title_x, pad + header_h // 2), title, fill=COLOR_TEXT, font=font_title, anchor="lm")
+    # table
+    x, y, w = pad, table_top, inner
+    draw.rounded_rectangle((x, y, x + w, y + table_h), 14, fill=PANEL)
+    draw.rounded_rectangle((x, y, x + w, y + 6), 3, fill=CT_COL)
+    col_rank, col_player, col_level, col_elo, col_today = x + 44, x + 88, x + 600, x + 750, x + 885
+    box, gap = 44, 8
+    form_x = x + 965
+    form_w = 5 * box + 4 * gap
+    col_streak = x + w - 24
+    header_y = y + 40
+    hfont = font("SemiBold", 19)
+    text(draw, (col_rank, header_y), "#", hfont, MUTED, "mm")
+    text(draw, (col_player + 96, header_y), "GRACZ", hfont, MUTED, "lm")
+    for label, cx in (("LVL", col_level), ("ELO", col_elo), ("DZIŚ", col_today), ("FORMA", form_x + form_w // 2)):
+        text(draw, (cx, header_y), label, hfont, MUTED, "mm")
+    text(draw, (col_streak, header_y), "SERIA", hfont, MUTED, "rm")
 
-    line_y = pad + header_h - 6 * scale
-    draw.rectangle((pad, line_y, width - pad, line_y + 4 * scale), fill=COLOR_ORANGE)
+    for i, player in enumerate(rows):
+        top = y + 64 + i * LIVE_ROW_H
+        mid = top + LIVE_ROW_H // 2
+        if i % 2:
+            draw.rectangle((x, top, x + w, top + LIVE_ROW_H), fill=PANEL2)
+        place_color = {0: GOLD, 1: SILVER, 2: BRONZE}.get(i)
+        if place_color:
+            draw.rectangle((x, top, x + 4, top + LIVE_ROW_H), fill=mix(PANEL, place_color, 0.7))
+        text(draw, (col_rank, mid), str(i + 1), font("Bold", 40), place_color or MUTED, "mm")
 
-    panel_top = pad + header_h
-    panel_bottom = pad + header_h + col_header_h + rows_h + panel_pad * 2
-    _draw_rounded_rect(draw, (pad, panel_top, width - pad, panel_bottom), radius=radius, fill=COLOR_PANEL)
-
-    content_left = pad + panel_pad
-    content_right = width - pad - panel_pad
-    col_y = panel_top + 12 * scale
-
-    # Kolumny — pozycje treści
-    x_rank = content_left + 12 * scale
-    x_player = content_left + 70 * scale
-    x_level = content_left + 500 * scale
-    x_elo = content_left + 640 * scale
-    x_today = content_left + 820 * scale
-    x_form = content_left + 980 * scale
-
-    # Nagłówki wyrównane do treści
-    rank_center_x = x_rank + 10 * scale
-    level_center_x = x_level + level_size // 2
-    form_center_x = x_form + _form_dots_width(5, scale) // 2
-    # ELO/DZIŚ — środek typowej wartości w kolumnie
-    elo_center_x = x_elo + int(draw.textlength("0000", font=font_elo) / 2)
-    today_center_x = x_today + int(draw.textlength("+00", font=font_delta) / 2)
-
-    draw.text((rank_center_x, col_y), "#", fill=COLOR_MUTED, font=font_col, anchor="ma")
-    draw.text((x_player, col_y), "GRACZ", fill=COLOR_MUTED, font=font_col, anchor="la")
-    draw.text((level_center_x, col_y), "LVL", fill=COLOR_MUTED, font=font_col, anchor="ma")
-    draw.text((elo_center_x, col_y), "ELO", fill=COLOR_MUTED, font=font_col, anchor="ma")
-    draw.text((today_center_x, col_y), "DZIŚ", fill=COLOR_MUTED, font=font_col, anchor="ma")
-    draw.text((form_center_x, col_y), "FORMA", fill=COLOR_MUTED, font=font_col, anchor="ma")
-
-    rows_top = panel_top + col_header_h
-    nick_max_w = x_level - x_player - avatar_size - 22 * scale
-
-    fire_icon = _load_streak_icon("win", streak_size)
-    cry_icon = _load_streak_icon("loss", streak_size)
-
-    for idx, player in enumerate(rows):
-        place = idx + 1
-        row_y = rows_top + idx * (row_h + row_gap)
-        row_box = (content_left, row_y, content_right, row_y + row_h)
-        fill = COLOR_ROW if idx % 2 == 0 else COLOR_ROW_ALT
-        _draw_rounded_rect(draw, row_box, radius=12 * scale, fill=fill)
-
-        rank_color = _rank_color(place)
-        rank_label = str(place)
-        left, top, right, bottom = draw.textbbox((0, 0), rank_label, font=font_rank)
-        draw.text(
-            (x_rank + 10 * scale - (left + right) // 2, row_y + row_h // 2 - (top + bottom) // 2),
-            rank_label,
-            fill=rank_color,
-            font=font_rank,
-        )
-
-        avatar = _get_player_avatar(player, avatar_size)
-        avatar_x = x_player
-        avatar_y = row_y + (row_h - avatar_size) // 2
-        img.paste(avatar, (avatar_x, avatar_y), avatar)
-
+        paste(img, _get_player_avatar(player, 80), (col_player, mid - 40))
         nick = player.get("nickname") or "?"
-        while nick and draw.textlength(nick, font=font_nick) > nick_max_w and len(nick) > 3:
-            nick = nick[:-2] + "…"
-        nick_x = avatar_x + avatar_size + 14 * scale
-        nick_color = rank_color if place <= 3 else COLOR_TEXT
-        draw.text((nick_x, row_y + row_h // 2), nick, fill=nick_color, font=font_nick, anchor="lm")
+        size = 48
+        while size > 24 and draw.textlength(nick, font=nick_font(size)) > col_level - col_player - 140:
+            size -= 2
+        text(draw, (col_player + 96, mid), nick, nick_font(size), place_color or TXT, "lm")
 
-        level = int(player.get("level") or 0)
-        level_icon = _load_level_icon(level, level_size)
-        level_y = row_y + (row_h - level_size) // 2
-        img.paste(level_icon, (x_level, level_y), level_icon)
-
-        elo_str = str(player.get("elo") or 0)
-        draw.text((x_elo, row_y + row_h // 2), elo_str, fill=COLOR_TEXT, font=font_elo, anchor="lm")
+        paste(img, level_icon(int(player.get("level") or 0), 84), (col_level - 42, mid - 42))
+        text(draw, (col_elo, mid), str(player.get("elo") or 0), font("Bold", 46), TXT, "mm")
 
         start = daily_map.get(str(player.get("tracked_nickname") or "").lower())
         if start is None:
             start = daily_map.get(str(player.get("nickname") or "").lower())
         delta = (int(player["elo"]) - start) if start is not None and isinstance(player.get("elo"), int) else 0
-        delta_str, delta_color = _format_delta(delta)
-        draw.text((x_today, row_y + row_h // 2), delta_str, fill=delta_color, font=font_delta, anchor="lm")
+        delta_color = GREEN if delta > 0 else RED if delta < 0 else MUTED
+        text(draw, (col_today, mid), f"{delta:+d}" if delta else "±0", font("Bold", 40), delta_color, "mm")
 
-        outcomes = player.get("outcomes") or []
-        form_w = _draw_form_dots(draw, x_form, row_y + row_h // 2, outcomes, scale)
+        outcomes = (player.get("outcomes") or [])[:5]
+        for j, outcome in enumerate(outcomes):
+            bx = form_x + j * (box + gap)
+            fill = GREEN if outcome == "W" else RED if outcome == "L" else GREY
+            draw.rounded_rectangle((bx, mid - box // 2, bx + box, mid + box // 2), 8, fill=fill)
+            text(draw, (bx + box // 2, mid), outcome if outcome in ("W", "L") else "?", font("Bold", 22), TXT, "mm")
 
-        streak = player.get("streak_emoji") or ""
-        if streak:
-            icon = fire_icon if "🔥" in streak else cry_icon
-            if icon is not None:
-                # Przy prawej krawędzi wiersza — oddalone od kropek formy
-                ix = content_right - streak_size - 14 * scale
-                iy = row_y + (row_h - streak_size) // 2
-                min_ix = x_form + form_w + 16 * scale
-                if ix < min_ix:
-                    ix = min_ix
-                if ix + streak_size <= content_right - 4 * scale:
-                    img.paste(icon, (ix, iy), icon)
+        count, kind = _streak(outcomes)
+        if count >= 3:
+            color = GREEN if kind == "W" else RED
+            label = f"{count}{kind}"
+            lw = draw.textlength(label, font=font("Bold", 24))
+            pill_w = int(lw) + 62
+            draw.rounded_rectangle((col_streak - pill_w, mid - 22, col_streak, mid + 22), 22,
+                                   fill=mix(PANEL, color, 0.22))
+            icon = draw_icon("bolt" if kind == "W" else "trend_down", 26, color)
+            paste(img, icon, (col_streak - pill_w + 12, mid - 13))
+            text(draw, (col_streak - 16, mid), label, font("Bold", 24), color, "rm")
+        else:
+            text(draw, (col_streak - 20, mid), "—", font("Medium", 24), GREY, "rm")
 
-    footer_now = (datetime.now() + timedelta(hours=2)).strftime("%H:%M:%S")
-    footer_text = f"Odświeżanie co 5 min • {footer_now}"
-    footer_y = panel_bottom + footer_h // 2
-    draw.text((width // 2, footer_y), footer_text, fill=COLOR_MUTED, font=font_footer, anchor="mm")
-
-    if scale > 1:
-        img = img.resize((width // scale, height // scale), Image.Resampling.LANCZOS)
-
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
+    buffer = io.BytesIO(to_png(img))
     buffer.seek(0)
     return buffer
-
-
 
 
 def _is_live_image_attachment(attachment) -> bool:
@@ -657,7 +459,20 @@ async def refresh_faceit_live_image_message():
             return
 
         try:
-            buffer = await asyncio.to_thread(build_faceit_live_image)
+            player_stats = await asyncio.to_thread(collect_discordfaceit_player_stats)
+        except Exception as exc:
+            health_failure(exc)
+            print(f"Faceit live image: błąd pobierania danych: {exc}")
+            return
+
+        try:
+            from faceit.level_alerts import announce_level_changes
+            await announce_level_changes(CLIENT_REF, player_stats)
+        except Exception as exc:
+            print(f"Faceit level alerts: {exc}")
+
+        try:
+            buffer = await asyncio.to_thread(build_faceit_live_image, player_stats)
         except Exception as exc:
             health_failure(exc)
             print(f"Faceit live image: błąd generowania grafiki: {exc}")
@@ -690,8 +505,6 @@ async def refresh_faceit_live_image_message():
         except Exception as exc:
             health_failure(exc)
             print(f"Faceit live image: nieoczekiwany błąd odświeżenia: {exc}")
-
-
 
 
 @tasks.loop(minutes=5)

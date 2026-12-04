@@ -37,25 +37,8 @@ CLIENT_REF: Optional[discord.Client] = None
 GUILD_ID: Optional[int] = None
 
 # Discord embed background (#2b2d31) — spójnie z /aktywnosc
-COLOR_BG = (43, 45, 49, 255)
-COLOR_PANEL = (49, 51, 56, 255)
-COLOR_ROW = (56, 59, 66, 255)
-COLOR_ROW_SELF = (46, 62, 52, 255)
 COLOR_BAR_TRACK = (58, 61, 68, 255)
-COLOR_LABEL = (168, 174, 182, 255)
-COLOR_TEXT = (230, 232, 235, 255)
 COLOR_MUTED = (130, 136, 144, 255)
-COLOR_ACCENT_VOICE = (88, 166, 255, 255)
-COLOR_ACCENT_VOICE_DIM = (56, 104, 160, 255)
-COLOR_ACCENT_MSG = (163, 113, 247, 255)
-COLOR_ACCENT_MSG_DIM = (102, 72, 156, 255)
-COLOR_GOLD = (255, 200, 87, 255)
-COLOR_GOLD_DIM = (120, 92, 36, 255)
-COLOR_SILVER = (192, 202, 216, 255)
-COLOR_SILVER_DIM = (78, 84, 94, 255)
-COLOR_BRONZE = (205, 127, 50, 255)
-COLOR_BRONZE_DIM = (102, 64, 28, 255)
-COLOR_SELF = (57, 211, 83, 255)
 
 def is_voice_active(state: Optional[discord.VoiceState]) -> bool:
     """Checks if the user's voice time should be counted."""
@@ -260,72 +243,6 @@ def format_duration(seconds):
     return " ".join(parts) if parts else "0m"
 
 
-def _load_font(size: int, *, weight: str = "regular") -> ImageFont.ImageFont:
-    """weight: regular | medium | semibold | bold"""
-    base = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "images", "font"))
-    weight = weight.lower()
-    inter_map = {
-        "bold": "Inter-Bold.ttf",
-        "semibold": "Inter-SemiBold.ttf",
-        "medium": "Inter-Medium.ttf",
-        "regular": "Inter-Regular.ttf",
-    }
-    roboto_map = {
-        "bold": "Roboto-Bold.ttf",
-        "semibold": "Roboto-Medium.ttf",
-        "medium": "Roboto-Medium.ttf",
-        "regular": "Roboto-Regular.ttf",
-    }
-    preferred = [
-        os.path.join(base, "inter", inter_map.get(weight, "Inter-Regular.ttf")),
-        os.path.join(base, "inter", "Inter-SemiBold.ttf"),
-        os.path.join(base, "inter", "Inter-Medium.ttf"),
-        os.path.join(base, "inter", "Inter-Regular.ttf"),
-        os.path.join(base, "roboto", roboto_map.get(weight, "Roboto-Regular.ttf")),
-        os.path.join(base, "roboto", "Roboto-Medium.ttf"),
-        os.path.join(base, "roboto", "Roboto-Regular.ttf"),
-        r"C:\Windows\Fonts\segoeuib.ttf" if weight in ("bold", "semibold") else r"C:\Windows\Fonts\segoeui.ttf",
-        r"C:\Windows\Fonts\segoeui.ttf",
-        r"C:\Windows\Fonts\calibrib.ttf" if weight in ("bold", "semibold") else r"C:\Windows\Fonts\calibri.ttf",
-        r"C:\Windows\Fonts\arialbd.ttf" if weight in ("bold", "semibold") else r"C:\Windows\Fonts\arial.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if weight in ("bold", "semibold") else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    for path in preferred:
-        if os.path.isfile(path):
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                continue
-    return ImageFont.load_default()
-
-
-def _text_size(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> Tuple[int, int]:
-    bbox = draw.textbbox((0, 0), text, font=font)
-    return bbox[2] - bbox[0], bbox[3] - bbox[1]
-
-
-def _truncate_to_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> str:
-    if not text:
-        return ""
-    if draw.textlength(text, font=font) <= max_width:
-        return text
-    trimmed = text
-    while len(trimmed) > 1 and draw.textlength(trimmed + "…", font=font) > max_width:
-        trimmed = trimmed[:-1]
-    return trimmed + "…"
-
-
-def _rank_badge_colors(place: int) -> Tuple[tuple, tuple]:
-    if place == 1:
-        return COLOR_GOLD, COLOR_GOLD_DIM
-    if place == 2:
-        return COLOR_SILVER, COLOR_SILVER_DIM
-    if place == 3:
-        return COLOR_BRONZE, COLOR_BRONZE_DIM
-    return COLOR_LABEL, COLOR_BAR_TRACK
-
-
 def _resolve_display_name(guild: Optional[discord.Guild], uid_str: str) -> str:
     if guild is None:
         return f"User {uid_str[-4:]}"
@@ -444,72 +361,11 @@ def _get_cached_avatar(uid_str: str, size: int) -> Image.Image:
         return _circle_crop(placeholder, size)
 
 
-def _paste_cached_avatar(
-    canvas: Image.Image,
-    draw: ImageDraw.ImageDraw,
-    uid_str: str,
-    x: int,
-    y: int,
-    size: int,
-    outline: tuple,
-    scale: int,
-) -> None:
-    avatar = _get_cached_avatar(uid_str, size)
-    canvas.paste(avatar, (x, y), avatar)
-    draw.ellipse(
-        (x, y, x + size - 1, y + size - 1),
-        outline=outline,
-        width=max(1, scale),
-    )
-
-
 def _find_user_rank(data: List[Tuple[str, float]], user_id: str) -> Optional[Tuple[int, float]]:
     for idx, (uid, value) in enumerate(data, 1):
         if uid == user_id:
             return idx, value
     return None
-
-
-def _draw_rounded_rect(draw: ImageDraw.ImageDraw, box, radius: int, fill=None, outline=None, width: int = 1):
-    try:
-        draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
-    except Exception:
-        draw.rectangle(box, fill=fill, outline=outline, width=width)
-
-
-def _draw_rank_number(
-    draw: ImageDraw.ImageDraw,
-    cx: int,
-    cy: int,
-    place: int,
-    font: ImageFont.ImageFont,
-    color: Optional[tuple] = None,
-) -> None:
-    fg, _ = _rank_badge_colors(place)
-    label_color = color or (fg if place <= 3 else COLOR_MUTED)
-    label = str(place)
-    # wyśrodkuj po realnym atramentu glifu, nie po bounding boxie fontu
-    left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
-    x = cx - (left + right) // 2
-    y = cy - (top + bottom) // 2
-    draw.text((x, y), label, fill=label_color, font=font)
-
-
-def _draw_progress_bar(
-    draw: ImageDraw.ImageDraw,
-    x: int,
-    y: int,
-    width: int,
-    height: int,
-    ratio: float,
-    fill: tuple,
-    scale: int,
-) -> None:
-    ratio = max(0.0, min(1.0, ratio))
-    _draw_rounded_rect(draw, (x, y, x + width, y + height), radius=height // 2, fill=COLOR_BAR_TRACK)
-    fill_w = max(height if ratio > 0 else 0, int(width * ratio))
-    if fill_w > 0:
-        _draw_rounded_rect(draw, (x, y, x + fill_w, y + height), radius=height // 2, fill=fill)
 
 
 def format_activity_timestamp(timestamp) -> str:
@@ -519,6 +375,18 @@ def format_activity_timestamp(timestamp) -> str:
         return datetime.fromtimestamp(float(timestamp), ZoneInfo("Europe/Warsaw")).strftime("%d.%m.%Y · %H:%M")
     except (TypeError, ValueError, OverflowError, OSError):
         return "Brak danych"
+
+
+def _gap_text(data, rank, value, fmt):
+    """How far the user is from the next place up (or how far ahead of #2 when leading)."""
+    if not rank:
+        return "brak aktywności od resetu"
+    place = rank[0]
+    if place == 1:
+        second = data[1][1] if len(data) > 1 else 0
+        return f"lider · przewaga {fmt(value - second)}" if second else "lider rankingu"
+    ahead = data[place - 2][1]
+    return f"do #{place - 1} brakuje {fmt(max(0, ahead - value))}"
 
 
 def build_user_ranking_image(
@@ -531,68 +399,39 @@ def build_user_ranking_image(
     avatar_bytes: Optional[bytes] = None,
     last_reset_at: Optional[float] = None,
 ) -> io.BytesIO:
-    """Render an individual card with the ranking's palette and typography."""
-    scale = 2
-    width, height = 980, 550
-    img = Image.new("RGBA", (width * scale, height * scale), COLOR_BG)
-    draw = ImageDraw.Draw(img)
+    """Personal activity card (see commands/ranking_card.py)."""
+    from commands.ranking_card import MSG, VOICE, render_user
+
     uid = str(member.id)
-    role_color = (*member.colour.to_rgb(), 255) if member.colour.value else COLOR_TEXT
-    title_font = _load_font(20 * scale, weight="semibold")
-    name_font = _load_font(38 * scale, weight="bold")
-    small_font = _load_font(15 * scale)
-    value_font = _load_font(38 * scale, weight="bold")
-    rank_font = _load_font(19 * scale, weight="semibold")
-
-    draw.text((40 * scale, 28 * scale), "Ranking aktywności · profil", font=title_font, fill=COLOR_LABEL)
     avatar = None
-    if avatar_bytes:
+    for source in (lambda: io.BytesIO(avatar_bytes) if avatar_bytes else None, lambda: _avatar_cache_path(uid)):
         try:
-            with Image.open(io.BytesIO(avatar_bytes)) as source:
-                avatar = _circle_crop(source, 160 * scale)
+            src = source()
+            if src is not None:
+                avatar = Image.open(src).convert("RGB")
+                break
         except (OSError, ValueError):
-            pass
-    if avatar is None:
-        avatar = _get_cached_avatar(uid, 160 * scale)
-    avatar_x, avatar_y = 40 * scale, 76 * scale
-    img.paste(avatar, (avatar_x, avatar_y), avatar)
-    draw.ellipse((avatar_x, avatar_y, avatar_x + 160 * scale - 1, avatar_y + 160 * scale - 1),
-                 outline=role_color, width=3 * scale)
-    name = _truncate_to_width(draw, member.display_name, name_font, 700 * scale)
-    draw.text((232 * scale, 106 * scale), name, font=name_font, fill=role_color)
-    draw.text((234 * scale, 165 * scale), "Aktywność od początku pomiaru", font=small_font, fill=COLOR_LABEL)
-
-    voice_rank = _find_user_rank(voice_data, uid)
-    message_rank = _find_user_rank(msg_data, uid)
-    panels = [
-        (40, "Czas na głosowym", COLOR_ACCENT_VOICE,
-         format_duration(voice_rank[1] if voice_rank else user_stat.get("voice_time", 0)),
-         voice_rank, len(voice_data), "Ostatnia aktywność głosowa",
+            continue
+    messages = lambda v: f"{int(v):,}".replace(",", " ")
+    tiles = []
+    for label, accent, data, fallback, fmt, last_label, last_value in (
+        ("KANAŁ GŁOSOWY", VOICE, voice_data, user_stat.get("voice_time", 0), format_duration,
+         "Ostatnia aktywność głosowa",
          "Teraz na głosowym" if voice_active else format_activity_timestamp(user_stat.get("last_voice_activity"))),
-        (500, "Wiadomości", COLOR_ACCENT_MSG,
-         f"{int(message_rank[1] if message_rank else user_stat.get('messages', 0)):,}".replace(",", " "),
-         message_rank, len(msg_data), "Ostatnia wiadomość",
+        ("WIADOMOŚCI", MSG, msg_data, user_stat.get("messages", 0), messages, "Ostatnia wiadomość",
          format_activity_timestamp(user_stat.get("last_message_activity"))),
-    ]
-    for x, label, accent, value, rank, total, last_label, last_value in panels:
-        _draw_rounded_rect(draw, (x * scale, 260 * scale, (x + 440) * scale, 478 * scale),
-                           radius=14 * scale, fill=COLOR_PANEL)
-        draw.text(((x + 22) * scale, 279 * scale), label, font=title_font, fill=accent)
-        value = _truncate_to_width(draw, value, value_font, 396 * scale)
-        draw.text(((x + 22) * scale, 313 * scale), value, font=value_font, fill=COLOR_TEXT)
-        rank_text = f"Miejsce #{rank[0]} / {total}" if rank else "Poza rankingiem"
-        draw.text(((x + 22) * scale, 368 * scale), rank_text, font=rank_font, fill=accent)
-        draw.text(((x + 22) * scale, 414 * scale), last_label, font=small_font, fill=COLOR_MUTED)
-        draw.text(((x + 22) * scale, 440 * scale), last_value, font=small_font, fill=COLOR_TEXT)
-    footer = f"Stan na {format_activity_timestamp(now)} · czas polski"
-    draw.text((40 * scale, 508 * scale), footer, font=_load_font(12 * scale), fill=COLOR_MUTED)
-    draw.text((40 * scale, 530 * scale), ranking_reset_label(last_reset_at),
-              font=_load_font(10 * scale), fill=COLOR_MUTED)
-    img = img.resize((width, height), Image.Resampling.LANCZOS)
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
-    buffer.seek(0)
-    return buffer
+    ):
+        rank = _find_user_rank(data, uid)
+        value = rank[1] if rank else fallback
+        leader = data[0][1] if data else 0
+        tiles.append({"label": label, "accent": accent, "value": fmt(value), "rank": rank[0] if rank else None,
+                      "total": len(data), "share": value / leader if leader else 0,
+                      "gap_text": _gap_text(data, rank, value, fmt),
+                      "last_label": last_label, "last_value": last_value})
+    png = render_user(name=member.display_name, role_color=member.colour.to_rgb() if member.colour.value else None,
+                      avatar=avatar, tiles=tiles, stamp=f"stan na {format_activity_timestamp(now)}",
+                      reset_label=ranking_reset_label(last_reset_at), live=voice_active)
+    return io.BytesIO(png)
 
 
 def build_ranking_image(
@@ -602,220 +441,28 @@ def build_ranking_image(
     current_user_id: str,
     last_reset_at: Optional[float] = None,
 ) -> io.BytesIO:
-    scale = 2
-    pad = 28 * scale
-    gap = 16 * scale
-    col_gap = 18 * scale
-    title_h = 64 * scale
-    header_h = 42 * scale
-    row_h = 48 * scale
-    row_gap = 8 * scale
-    footer_h = 44 * scale
-    radius = 14 * scale
+    """Server activity ranking: podium + places 4-5 for voice and messages (see commands/ranking_card.py)."""
+    from commands.ranking_card import MSG, VOICE, render_ranking
 
-    show_voice_footer = _find_user_rank(voice_data, current_user_id)
-    show_msg_footer = _find_user_rank(msg_data, current_user_id)
-    in_voice_top = any(uid == current_user_id for uid, _ in voice_data[:RANKING_TOP_N])
-    in_msg_top = any(uid == current_user_id for uid, _ in msg_data[:RANKING_TOP_N])
-    has_voice_footer = show_voice_footer is not None and not in_voice_top
-    has_msg_footer = show_msg_footer is not None and not in_msg_top
-
-    col_w = 430 * scale
-    width = pad * 2 + col_w * 2 + col_gap
-    rows_h = RANKING_TOP_N * row_h + (RANKING_TOP_N - 1) * row_gap
-    footer_gap = 12 * scale
-    footer_block = footer_h + footer_gap if (has_voice_footer or has_msg_footer) else 0
-    height = pad + title_h + gap + header_h + rows_h + 16 * scale + footer_block + pad + 24 * scale
-
-    img = Image.new("RGBA", (width, height), COLOR_BG)
-    draw = ImageDraw.Draw(img)
-
-    font_title = _load_font(30 * scale, weight="bold")
-    font_sub = _load_font(12 * scale, weight="medium")
-    font_header = _load_font(14 * scale, weight="semibold")
-    font_badge = _load_font(13 * scale, weight="bold")
-    font_row = _load_font(15 * scale, weight="semibold")
-    font_value = _load_font(14 * scale, weight="semibold")
-    font_footer = _load_font(13 * scale, weight="semibold")
-    row_avatar_size = 32 * scale
-    footer_avatar_size = 30 * scale
-
-    title = "Ranking aktywności"
-    draw.text((width // 2, pad + 4 * scale), title, fill=COLOR_TEXT, font=font_title, anchor="ma")
-    subtitle = "top 5 · voice i wiadomości"
-    draw.text((width // 2, pad + 40 * scale), subtitle, fill=COLOR_MUTED, font=font_sub, anchor="ma")
-
-    content_y = pad + title_h + gap
-    columns = [
-        {
-            "x": pad,
-            "title": "Kanał głosowy",
-            "accent": COLOR_ACCENT_VOICE,
-            "bar": COLOR_ACCENT_VOICE,
-            "bar_dim": COLOR_ACCENT_VOICE_DIM,
-            "data": voice_data[:RANKING_TOP_N],
-            "format_value": lambda v: format_duration(v),
-            "footer": show_voice_footer if has_voice_footer else None,
-        },
-        {
-            "x": pad + col_w + col_gap,
-            "title": "Wiadomości",
-            "accent": COLOR_ACCENT_MSG,
-            "bar": COLOR_ACCENT_MSG,
-            "bar_dim": COLOR_ACCENT_MSG_DIM,
-            "data": msg_data[:RANKING_TOP_N],
-            "format_value": lambda v: f"{int(v):,}".replace(",", " "),
-            "footer": show_msg_footer if has_msg_footer else None,
-        },
-    ]
-
-    for col in columns:
-        x = col["x"]
-        panel_bottom = content_y + header_h + rows_h + 16 * scale
-        _draw_rounded_rect(draw, (x, content_y, x + col_w, panel_bottom), radius=radius, fill=COLOR_PANEL)
-
-        # accent pill + title
-        pill_y = content_y + 14 * scale
-        _draw_rounded_rect(
-            draw,
-            (x + 16 * scale, pill_y + 4 * scale, x + 28 * scale, pill_y + 16 * scale),
-            radius=6 * scale,
-            fill=col["accent"],
-        )
-        draw.text((x + 36 * scale, pill_y), col["title"], fill=COLOR_TEXT, font=font_header)
-
-        leader = col["data"][0][1] if col["data"] else 0
-        rows_top = content_y + header_h
-
-        for idx in range(RANKING_TOP_N):
-            row_y = rows_top + idx * (row_h + row_gap)
-            row_box = (x + 12 * scale, row_y, x + col_w - 12 * scale, row_y + row_h)
-
-            if idx >= len(col["data"]):
-                _draw_rounded_rect(draw, row_box, radius=10 * scale, fill=COLOR_BAR_TRACK)
-                draw.text((x + 82 * scale, row_y + row_h // 2), "—", fill=COLOR_MUTED, font=font_row, anchor="lm")
-                continue
-
-            uid, value = col["data"][idx]
-            place = idx + 1
-            is_self = uid == current_user_id
-            name = _resolve_display_name(guild, uid)
-            value_str = col["format_value"](value)
-            ratio = (float(value) / float(leader)) if leader else 0.0
-
-            row_fill = COLOR_ROW_SELF if is_self else COLOR_ROW
-            _draw_rounded_rect(draw, row_box, radius=10 * scale, fill=row_fill)
-            if is_self:
-                _draw_rounded_rect(
-                    draw,
-                    row_box,
-                    radius=10 * scale,
-                    outline=COLOR_SELF,
-                    width=max(1, scale),
-                )
-
-            rank_cx = x + 25 * scale
-            row_cy = row_y + row_h // 2
-            _draw_rank_number(draw, rank_cx, row_cy, place, font_badge)
-
-            avatar_x = x + 42 * scale
-            avatar_y = row_y + (row_h - row_avatar_size) // 2
-            avatar_outline, _ = _rank_badge_colors(place)
-            if is_self and place > 3:
-                avatar_outline = COLOR_SELF
-            _paste_cached_avatar(
-                img,
-                draw,
-                uid,
-                avatar_x,
-                avatar_y,
-                row_avatar_size,
-                avatar_outline,
-                scale,
-            )
-
-            name_x = x + 82 * scale
-            value_w, _ = _text_size(draw, value_str, font_value)
-            name_max_w = col_w - 82 * scale - value_w - 40 * scale
-            name_draw = _truncate_to_width(draw, name, font_row, name_max_w)
-            name_color = COLOR_SELF if is_self else COLOR_TEXT
-
-            text_y = row_y + 8 * scale
-            draw.text((name_x, text_y), name_draw, fill=name_color, font=font_row)
-            draw.text(
-                (x + col_w - 24 * scale, text_y),
-                value_str,
-                fill=COLOR_LABEL,
-                font=font_value,
-                anchor="ra",
-            )
-
-            bar_x = name_x
-            bar_y = text_y + 23 * scale
-            bar_w = col_w - 82 * scale - 36 * scale
-            bar_fill = col["bar"] if place == 1 else col["bar_dim"]
-            if is_self and place > 1:
-                bar_fill = COLOR_SELF
-            _draw_progress_bar(draw, bar_x, bar_y, bar_w, 6 * scale, ratio, bar_fill, scale)
-
-        if col["footer"]:
-            rank, val = col["footer"]
-            footer_y = panel_bottom + footer_gap
-            footer_box = (x, footer_y, x + col_w, footer_y + footer_h)
-            _draw_rounded_rect(draw, footer_box, radius=10 * scale, fill=COLOR_ROW_SELF)
-            _draw_rounded_rect(
-                draw,
-                footer_box,
-                radius=10 * scale,
-                outline=COLOR_SELF,
-                width=max(1, scale),
-            )
-
-            footer_cy = footer_y + footer_h // 2
-            rank_cx = x + 24 * scale
-            _draw_rank_number(draw, rank_cx, footer_cy, rank, font_badge, COLOR_SELF)
-
-            avatar_x = x + 39 * scale
-            avatar_y = footer_y + (footer_h - footer_avatar_size) // 2
-            _paste_cached_avatar(
-                img,
-                draw,
-                current_user_id,
-                avatar_x,
-                avatar_y,
-                footer_avatar_size,
-                COLOR_SELF,
-                scale,
-            )
-
-            value_str = col["format_value"](val)
-            value_w, _ = _text_size(draw, value_str, font_footer)
-            name_x = x + 77 * scale
-            name_max_w = col_w - 77 * scale - value_w - 34 * scale
-            name = _truncate_to_width(
-                draw,
-                _resolve_display_name(guild, current_user_id),
-                font_footer,
-                name_max_w,
-            )
-            draw.text((name_x, footer_cy), name, fill=COLOR_SELF, font=font_footer, anchor="lm")
-            draw.text(
-                (x + col_w - 18 * scale, footer_cy),
-                value_str,
-                fill=COLOR_SELF,
-                font=font_footer,
-                anchor="rm",
-            )
-
-    draw.text((pad, height - 24 * scale), ranking_reset_label(last_reset_at),
-              font=_load_font(10 * scale), fill=COLOR_MUTED)
-    if scale > 1:
-        img = img.resize((width // scale, height // scale), Image.Resampling.LANCZOS)
-
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
-    buffer.seek(0)
-    return buffer
+    columns = []
+    for title, accent, data, fmt, unit in (
+        ("KANAŁ GŁOSOWY", VOICE, voice_data, format_duration, "łącznie"),
+        ("WIADOMOŚCI", MSG, msg_data, lambda v: f"{int(v):,}".replace(",", " "), "łącznie"),
+    ):
+        top = data[:RANKING_TOP_N]
+        uids = {uid for uid, _ in top} | {current_user_id}
+        rank = _find_user_rank(data, current_user_id)
+        columns.append({
+            "title": title, "accent": accent, "data": top, "format": fmt,
+            "names": {uid: _resolve_display_name(guild, uid) for uid in uids},
+            "avatars": {uid: _get_cached_avatar(uid, 256) for uid in uids},
+            "self": current_user_id,
+            "self_rank": rank if rank and rank[0] > RANKING_TOP_N else None,
+            "total": f"{len(data)} osób · {unit} {fmt(sum(v for _, v in data))}" if data else None,
+        })
+    png = render_ranking(columns, ranking_reset_label(last_reset_at),
+                         f"stan na {format_activity_timestamp(time.time())}")
+    return io.BytesIO(png)
 
 
 @tasks.loop(minutes=1)

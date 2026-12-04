@@ -201,9 +201,11 @@ def get_faceit_match_roster(match_id):
                 "level": level,
                 "country": "",
             }
-    # Fetch ELO and country for all players (same /players?nickname request)
-    for nick in roster:
-        p_data = get_faceit_player_data(nick)
+    # Fetch ELO and country for all players (same /players?nickname request), in parallel
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        players = dict(zip(roster, pool.map(get_faceit_player_data, roster)))
+    for nick, p_data in players.items():
         if p_data:
             elo = p_data.get('games', {}).get('cs2', {}).get('faceit_elo', '')
             roster[nick]["elo"] = str(elo)
@@ -285,7 +287,7 @@ async def setup_faceit_commands(client: discord.Client, tree: app_commands.Comma
         faceit_nick_autocomplete=faceit_nick_autocomplete,
     )
 
-    from faceit.analysis import register_analysis_command
+    from faceit.analiza import register_analysis_command
 
     register_analysis_command(
         tree=tree,
@@ -299,14 +301,6 @@ async def setup_faceit_commands(client: discord.Client, tree: app_commands.Comma
         faceit_nick_autocomplete=faceit_nick_autocomplete,
     )
 
-    from faceit.newlast import register_newlast_command
-
-    register_newlast_command(
-        tree=tree,
-        guild=guild,
-        faceit_nick_autocomplete=faceit_nick_autocomplete,
-    )
-
     from faceit.discordfaceit import register_discordfaceit_command
 
     register_discordfaceit_command(
@@ -314,9 +308,17 @@ async def setup_faceit_commands(client: discord.Client, tree: app_commands.Comma
         guild=guild,
     )
 
-    from faceit.compare import register_compare_command
+    from faceit.porownaj import register_porownaj_command
 
-    register_compare_command(
+    register_porownaj_command(
+        tree=tree,
+        guild=guild,
+        faceit_nick_autocomplete=faceit_nick_autocomplete,
+    )
+
+    from faceit.duety import register_duety_command
+
+    register_duety_command(
         tree=tree,
         guild=guild,
         faceit_nick_autocomplete=faceit_nick_autocomplete,

@@ -9,11 +9,11 @@ logger = logging.getLogger(__name__)
 HIDDEN_HELP_COMMANDS = {"wspomnienie", "wspomnienia", "ytshorts"}
 
 HELP_CATEGORIES = (
-    ("faceit", "🎮 Faceit", "Profile, mapy, mecze, analiza i porównania", {"faceit", "maps", "analiza", "last", "compare", "discordfaceit", "scout", "scianka"}),
-    ("cs2", "🎯 CS2", "Instanty, wyzwania i ceny skrzynek", {"instant", "wyzwania", "skrzynki"}),
+    ("faceit", "🎮 Faceit", "Profile, mapy, mecze, ciekawostki, duety i porównania", {"faceit", "maps", "ciekawostki", "duety", "last", "porownaj", "discordfaceit", "scout", "scianka"}),
+    ("cs2", "🎯 CS2", "Instanty i wyzwania", {"instant", "wyzwania"}),
     ("masny", "📊 Masny", "Tabela, wymówki i spawn", {"masny", "resetmasny", "wymowki", "spawn"}),
     ("games", "🕹️ Gry i wyjazdy", "Impostor, skojarzenia, cyfry, lista gier, Minecraft i wakacje", {"impostor", "skojarzenia", "cyfry", "gry", "ile", "ilereset", "wakacje"}),
-    ("community", "👥 Serwer i relacje", "Aktywność, ranking, avatary i relacje", {"aktywnosc", "ranking", "avatar", "relacje", "zgoda", "dodajrelacje"}),
+    ("community", "👥 Serwer i relacje", "Aktywność, ranking, rangi, cytaty, avatary i relacje", {"aktywnosc", "ranking", "ranga", "cytat", "avatar", "relacje", "zgoda", "dodajrelacje"}),
     ("admin", "⚙️ Moderacja i konfiguracja", "Kanały, ustawienia, oferty i komendy slash", {"config", "zamknij", "otworz", "czysc", "wyczysc", "sync", "guildsync", "clearcmds", "clearglobalcmds", "slashlist", "gslashlist", "resetdiscordranking"}),
     ("other", "📜 Pomoc i pozostałe", "Pomoc, changelog i inne komendy", set()),
 )

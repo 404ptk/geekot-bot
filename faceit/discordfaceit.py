@@ -1,129 +1,80 @@
+"""/discordfaceit: Faceit ranking of the tracked players as an image card."""
+import asyncio
+import io
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
 import discord
+
 from config.conf_faceit_live_settings import load_config
 
+logger = logging.getLogger(__name__)
+LEVEL_FLOORS = [0, 100, 501, 751, 901, 1051, 1201, 1351, 1531, 1751, 2001]  # ELO where level N starts
 
-async def get_discordfaceit_stats():
+
+def next_level_gap(elo):
+    """(next level, ELO missing) or None at level 10."""
+    for level in range(2, 11):
+        if elo < LEVEL_FLOORS[level]:
+            return level, LEVEL_FLOORS[level] - elo
+    return None
+
+
+def collect_ranking():
+    """Blocking: profiles and last 5 results of all tracked players (in parallel), compared with the previous
+    call (position, ELO) and with today's start (daily ELO). Saves the state for the next call."""
     import faceit_utils as fu
 
-    player_stats = []
-    # Load daily stats for comparison
-    daily_data = fu.load_daily_stats()
-    current_date = fu.datetime.now().strftime("%Y-%m-%d")
-    is_same_day = daily_data.get("date") == current_date
-    daily_start_map = daily_data.get("stats", {}) if is_same_day else {}
+    daily = fu.load_daily_stats()
+    daily_start = daily.get("stats", {}) if daily.get("date") == datetime.now().strftime("%Y-%m-%d") else {}
+    previous = fu.load_faceit_ranking() or []
+    previous_pos = {p["nickname"]: i for i, p in enumerate(previous)}
+    previous_elo = {p["nickname"]: p["elo"] for p in previous}
 
-    previous_stats = fu.load_faceit_ranking()
-    previous_positions = {player["nickname"]: i for i, player in enumerate(previous_stats)}
-    previous_elo_map = {player["nickname"]: player["elo"] for player in previous_stats}
+    def fetch(nickname):
+        data = fu.get_faceit_player_data(nickname)
+        if not data:
+            return None
+        cs2 = data.get("games", {}).get("cs2", {})
+        matches = fu.get_faceit_player_matches(data["player_id"], limit=5) if data.get("player_id") else []
+        form = [m.get("stats", {}).get("Result") == "1" for m in matches or []
+                if m.get("stats", {}).get("Result") in ("0", "1")]
+        elo = cs2.get("faceit_elo") if isinstance(cs2.get("faceit_elo"), int) else 0
+        level = cs2.get("skill_level") if isinstance(cs2.get("skill_level"), int) else 0
+        return {"nickname": nickname, "avatar": data.get("avatar"), "country": str(data.get("country") or "").lower(),
+                "elo": elo, "level": level, "form": form}
 
-    for nickname in load_config()['players']:
-        player_data = fu.get_faceit_player_data(nickname)
-        if player_data:
-            player_level = player_data.get("games", {}).get("cs2", {}).get("skill_level", 0)
-            player_elo = player_data.get("games", {}).get("cs2", {}).get("faceit_elo", 0)
-            pid = player_data.get("player_id")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        players = [p for p in pool.map(fetch, load_config()["players"]) if p]
+    players.sort(key=lambda p: (p["elo"], p["level"]), reverse=True)
 
-            # Fetch last 5 matches
-            last_matches_str = "N/A"
-            streak_emoji = ""
-            if pid:
-                matches = fu.get_faceit_player_matches(pid, limit=5)
-                if matches:
-                    outcomes = []
-                    for match in matches:
-                        result = match.get("stats", {}).get("Result")
-                        if result == "1":
-                            outcomes.append("🟢")
-                        elif result == "0":
-                            outcomes.append("🔴")
-                        else:
-                            outcomes.append("❓")
-                    last_matches_str = "/".join(outcomes)
+    for index, p in enumerate(players):
+        nick = p["nickname"]
+        p["moved"] = previous_pos[nick] - index if nick in previous_pos else None  # + up, - down
+        p["elo_change"] = p["elo"] - previous_elo[nick] if nick in previous_elo else None
+        start = daily_start.get(nick)
+        p["today"] = p["elo"] - start if isinstance(start, int) else None
+    fu.save_faceit_ranking([{"nickname": p["nickname"], "level": p["level"], "elo": p["elo"]} for p in players])
+    return players
 
-                    if len(outcomes) >= 3:
-                        if outcomes[:3] == ["🟢", "🟢", "🟢"]:
-                            streak_emoji = " 🔥"
-                        elif outcomes[:3] == ["🔴", "🔴", "🔴"]:
-                            streak_emoji = " 😭"
 
-            # ELO Diff logic
-            elo_diff = 0
-            if nickname in previous_elo_map:
-                elo_diff = player_elo - previous_elo_map[nickname]
+def build_discordfaceit():
+    from faceit.discordfaceit_card import render_team_ranking
 
-            elo_change_str = f" ({'+' if elo_diff > 0 else ''}{elo_diff})" if elo_diff != 0 else ""
-            elo_full_str = f"ELO: {player_elo}{elo_change_str}"
-
-            player_stats.append(
-                {
-                    "nickname": nickname,
-                    "level": player_level if isinstance(player_level, int) else 0,
-                    "elo": player_elo if isinstance(player_elo, int) else 0,
-                    "elo_full_str": elo_full_str,
-                    "last_matches": last_matches_str,
-                    "streak_emoji": streak_emoji,
-                }
-            )
-
-    player_stats.sort(key=lambda x: (x["elo"], x["level"]), reverse=True)
-
-    # Calculate max length for alignment
-    max_elo_len = 0
-    for player in player_stats:
-        if len(player["elo_full_str"]) > max_elo_len:
-            max_elo_len = len(player["elo_full_str"])
-
-    embed = discord.Embed(
-        title="📊 **Ranking Faceit**",
-        description="🔹 Lista graczy uszeregowana według ELO Faceit.",
-        color=discord.Color.orange(),
-    )
-    for index, player in enumerate(player_stats):
-        rank_emoji = "🥇" if index == 0 else "🥈" if index == 1 else "🥉" if index == 2 else ""
-        flag = "🇺🇦" if player["nickname"] == "PhesterM9" else "🇵🇱"
-
-        position_change = ""
-        if player["nickname"] in previous_positions:
-            prev_pos = previous_positions[player["nickname"]]
-            if prev_pos > index:
-                position_change = "\t⬆️"
-            elif prev_pos < index:
-                position_change = "\t⬇️"
-            else:
-                position_change = "\t➖"
-
-        # Daily difference
-        daily_diff_str = ""
-        if is_same_day:
-            start_elo = daily_start_map.get(player["nickname"])
-            if start_elo is not None:
-                d_diff = player["elo"] - start_elo
-                if d_diff != 0:
-                    daily_diff_str = f" ``Dobowy: {'+' if d_diff > 0 else ''}{d_diff}``"
-
-        padded_elo = player["elo_full_str"].ljust(max_elo_len)
-        value_str = f"```\n{padded_elo} | LVL: {player['level']} | {player['last_matches']}{player['streak_emoji']}\n```" + daily_diff_str
-
-        embed.add_field(
-            name=f"{rank_emoji} **{player['nickname']}** {flag} {position_change}",
-            value=value_str,
-            inline=False,
-        )
-    embed.set_footer(text="📅 Ranking generowany automatycznie | Zmiany względem poprzedniego wywołania")
-
-    # Save minimal stats for next comparison
-    save_list = [{"nickname": p["nickname"], "level": p["level"], "elo": p["elo"]} for p in player_stats]
-    fu.save_faceit_ranking(save_list)
-    return embed
+    players = collect_ranking()
+    return render_team_ranking(players)
 
 
 def register_discordfaceit_command(tree, guild):
-    @tree.command(
-        name="discordfaceit",
-        description="Wyświetla ranking Faceit graczy z discorda",
-        guild=guild,
-    )
+    @tree.command(name="discordfaceit", description="Wyświetla ranking Faceit graczy z discorda", guild=guild)
     async def discordfaceit(interaction: discord.Interaction):
         await interaction.response.defer()
-        embed = await get_discordfaceit_stats()
-        await interaction.followup.send(embed=embed)
+        try:
+            png = await asyncio.to_thread(build_discordfaceit)
+        except Exception:
+            logger.exception("discordfaceit card failed")
+            await interaction.followup.send(embed=discord.Embed(
+                title="❌ Błąd", description="Nie udało się wygenerować rankingu.", color=discord.Color.red()))
+            return
+        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="ranking_faceit.png"))
