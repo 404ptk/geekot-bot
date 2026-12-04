@@ -162,6 +162,10 @@ def paste_level_badge(img, level, xy, size, box):
     badge = badge.crop((left, top, right, bottom))
     img.paste(badge, (x + left, y + top), badge)
 
+def mix(base, color, amount):
+    return tuple(int(b + (c - b) * amount) for b, c in zip(base, color))
+
+
 def paste(img, icon, xy):
     if icon is not None:
         img.paste(icon, xy, icon)
@@ -393,11 +397,20 @@ def draw_result_icon(draw, cx, cy, won, color, r=18):
         text(draw, (cx, cy), "?", font("Bold", 24), TXT, "mm")
 
 
-def draw_match_strip(draw, match, x, y, width):
-    draw.rounded_rectangle((x, y, x + width, y + 76), 12, fill=PANEL)
+def draw_match_strip(img, draw, match, x, y, width):
+    from faceit.maps_card import map_image, tile_background  # local: maps_card imports this module
+
     result_color = GREEN if match["won"] is True else RED if match["won"] is False else MUTED
+    # map art in the background, faded into the panel on both sides (same as the /maps tiles)
+    art = map_image(match["map"], match.get("map_image"))
+    strip = tile_background(art, (width, 76), result_color)
+    mask = Image.new("L", (width, 76), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, 75), 12, fill=255)
+    img.paste(strip, (x, y), mask)
     draw.rounded_rectangle((x, y, x + 10, y + 76), 5, fill=result_color)
-    text(draw, (x + 32, y + 38), match["map"].upper(), font("Bold", 34), TXT, "lm")
+    name = match["map"].capitalize()
+    text(draw, (x + 35, y + 41), name, nick_font(40), (0, 0, 0), "lm")
+    text(draw, (x + 32, y + 38), name, nick_font(40), TXT, "lm")
     draw_result_icon(draw, x + 266, y + 38, match["won"], result_color)
     score_x = x + 296
     score = match.get("score") or "?"
@@ -416,9 +429,22 @@ def draw_team(img, draw, team, index, x, y, width):
         return x + width - offset_from_right
     columns = [("K", cx(536), "ma"), ("D", cx(456), "ma"), ("A", cx(376), "ma"),
                ("K/D", cx(276), "ma"), ("ADR", cx(166), "ma"), ("HS%", cx(66), "ma")]
+    team_color = ORANGE if index == 0 else CT_COL
     draw.rounded_rectangle((x, y, x + width, y + TEAM_H), 14, fill=PANEL)
-    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=ORANGE if index == 0 else CT_COL)
-    text(draw, (x + 24, y + 38), team["name"], font("Bold", 30), TXT, "lm")
+    # glow of the team colour falling from the top line, clipped to the panel's rounded corners
+    glow_h = 120
+    glow = Image.new("RGB", (width, glow_h), PANEL)
+    gd = ImageDraw.Draw(glow)
+    for yy in range(glow_h):
+        gd.line((0, yy, width, yy), fill=mix(PANEL, team_color, 0.22 * (1 - yy / glow_h) ** 2))
+    mask = Image.new("L", (width, glow_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, glow_h + 20), 14, fill=255)
+    img.paste(glow, (x, y), mask)
+    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=team_color)
+    name_size = 36
+    while name_size > 24 and draw.textlength(team["name"], font=nick_font(name_size)) > width - 48:
+        name_size -= 2
+    text(draw, (x + 24, y + 40), team["name"], nick_font(name_size), TXT, "lm")
     text(draw, (x + 126, y + 84), "NICK", font("SemiBold", 20), MUTED)
     for label, col_x, anchor in columns:
         text(draw, (col_x, y + 84), label, font("SemiBold", 20), MUTED, anchor)
@@ -435,9 +461,19 @@ def draw_team(img, draw, team, index, x, y, width):
         if row_flag is not None:
             row_flag = row_flag.resize((36, int(36 * row_flag.height / row_flag.width)), Image.LANCZOS)
             paste(img, row_flag, (x + 70, mid - row_flag.height // 2))
-        nick_color = ORANGE if row["is_target"] else PREMADE if row["is_premade"] else TXT
-        text(draw, (x + 126, mid), row["nickname"],
-             fit_text(draw, row["nickname"], "SemiBold", 28, columns[0][1] - x - 170), nick_color, "lm")
+        premade = row["is_premade"] and not row["is_target"]
+        nick_color = ORANGE if row["is_target"] else PREMADE if premade else TXT
+        badge_w = 0
+        if premade:  # one of our tracked players (not the one the card is about)
+            badge_font = font("Bold", 15)
+            badge_w = int(draw.textlength("PREMADE", font=badge_font)) + 20
+        nick_font_ = fit_text(draw, row["nickname"], "SemiBold", 28, columns[0][1] - x - 170 - (badge_w + 12 if badge_w else 0))
+        text(draw, (x + 126, mid), row["nickname"], nick_font_, nick_color, "lm")
+        if premade:
+            bx = x + 126 + int(draw.textlength(row["nickname"], font=nick_font_)) + 12
+            draw.rounded_rectangle((bx, mid - 13, bx + badge_w, mid + 13), 13,
+                                   fill=mix(PANEL2 if i % 2 else PANEL, PREMADE, 0.18), outline=PREMADE)
+            text(draw, (bx + badge_w / 2, mid), "PREMADE", badge_font, PREMADE, "mm")
         kd = row["kills"] / row["deaths"] if row["deaths"] else float(row["kills"])
         values = [str(row["kills"]), str(row["deaths"]), str(row["assists"]),
                   f"{kd:.2f}", f"{row['adr']:.0f}", str(row["hs"])]
@@ -494,7 +530,7 @@ def render_card(data):
 
     # right column: match strip, teams, chips
     rx, rw = LEFT_W + 28, WIDE_W - LEFT_W - 56
-    y = draw_match_strip(draw, data["match"], rx, 28, rw) + 20
+    y = draw_match_strip(img, draw, data["match"], rx, 28, rw) + 20
     for index, team in enumerate(data["teams"]):
         y = draw_team(img, draw, team, index, rx, y, rw) + 20
     right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False)

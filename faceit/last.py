@@ -96,6 +96,14 @@ def collect_card_data(nickname, player_data=None, matches=None):
         if faction.get("faction_id"):
             factions[faction["faction_id"]] = faction
 
+    # map art for the header strip (the picked map in the voting data)
+    map_image = None
+    voting_map = (general.get("voting") or {}).get("map") or {}
+    picked = (voting_map.get("pick") or [None])[0]
+    for entity in voting_map.get("entities") or []:
+        if picked in (entity.get("game_map_id"), entity.get("class_name"), entity.get("guid"), entity.get("name")):
+            map_image = entity.get("image_lg") or entity.get("image_sm")
+
     roster = fu.get_faceit_match_roster(match_id)
     premade = {name.casefold() for name in load_config()["players"]}
 
@@ -170,7 +178,8 @@ def collect_card_data(nickname, player_data=None, matches=None):
                   "rounds": rounds or 1, "assists": target["assists"], "multikills": mk,
                   "entry_count": entry.get("count", 0), "entry_wins": entry.get("wins", 0),
                   "utility_dmg": target.get("utility_dmg", 0), "hs": target.get("headshots", 0)},
-        "match": {"map": details.get("map", "?").replace("de_", ""), "won": won, "score": score,
+        "match": {"map": details.get("map", "?").replace("de_", ""), "map_image": map_image,
+                  "won": won, "score": score,
                   "half": f"{half}:{12 - half}" if half is not None else None,
                   "date": date.replace(" - ", " · ") if date else None, "mmr": mmr},
         "teams": teams,
