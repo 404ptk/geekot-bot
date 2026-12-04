@@ -299,14 +299,6 @@ async def setup_faceit_commands(client: discord.Client, tree: app_commands.Comma
         faceit_nick_autocomplete=faceit_nick_autocomplete,
     )
 
-    from faceit.newlast import register_newlast_command
-
-    register_newlast_command(
-        tree=tree,
-        guild=guild,
-        faceit_nick_autocomplete=faceit_nick_autocomplete,
-    )
-
     from faceit.discordfaceit import register_discordfaceit_command
 
     register_discordfaceit_command(

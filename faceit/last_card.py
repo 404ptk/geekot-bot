@@ -1,4 +1,4 @@
-"""Renders the /newlast match card image with Pillow."""
+"""Renders the /last match card image with Pillow."""
 import io
 import logging
 from pathlib import Path
@@ -14,9 +14,6 @@ LEVEL_DIR = ROOT / "images/fc-lvl"
 FLAG_DIR = ROOT / "images/flags"
 FLAG_URL = "https://flagcdn.com/w80/{code}.png"
 
-W = 1200
-HEAD_H = 500
-AVATAR_W = 330
 ROW_H = 58
 TEAM_H = 70 + 46 + ROW_H * 5
 
@@ -400,31 +397,14 @@ def to_png(img):
     return buffer.getvalue()
 
 
-def render_card(data):
-    """Vertical layout. Returns PNG bytes; see faceit/newlast.py for the data shape."""
-    rating, sides, bars = player_metrics(data["stats"])
-    img = Image.new("RGB", (W, HEAD_H + 112 + 2 * (TEAM_H + 24) + 220), BG)
-    draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, W, HEAD_H), fill=PANEL)
-    draw_player_panel(img, draw, data["player"], 0, 6, (AVATAR_W, HEAD_H - 6))
-    draw.rectangle((0, 0, W, 6), fill=ORANGE)
-    rx = AVATAR_W + 40
-    rw = W - rx - 40
-    draw_rating(draw, rx + rw // 2, 0, rating, sides, side_offset=260)
-    draw_bars(draw, bars, rx, 216, rw)
-    y = draw_match_strip(draw, data["match"], 24, HEAD_H + 18, W - 48) + 18
-    for index, team in enumerate(data["teams"]):
-        y = draw_team(img, draw, team, index, 24, y, W - 48) + 24
-    bottom = draw_chips(draw, data["extra"], 24, y, W - 48)
-    return to_png(img.crop((0, 0, W, bottom + 24)))
-
-
 WIDE_W = 1920
 LEFT_W = 640
 
 
-def render_card_wide(data):
-    """Horizontal layout (~16:10), which Discord shows much larger than a tall image."""
+def render_card(data):
+    """Horizontal (~16:10) card, which Discord previews much larger than a tall one.
+
+    Returns PNG bytes; see collect_card_data in faceit/last.py for the data shape."""
     rating, sides, bars = player_metrics(data["stats"])
     img = Image.new("RGB", (WIDE_W, 1400), BG)
     draw = ImageDraw.Draw(img)
