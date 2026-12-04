@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 from faceit.last_card import (
-    BG, CT_COL, GREEN, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TXT, WIDE_W, YELLOW,
+    BG, CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W, YELLOW,
     fetch_image, fit_text, font, level_icon, nick_font, paste, position_for, grade, text, to_png,
 )
 
@@ -196,9 +196,106 @@ def draw_players(img, draw, players, avatars, x, y, width):
     return y + height
 
 
+def sad_face(size, color):
+    """A big sad face with a tear, drawn at 4x for smooth edges."""
+    k = 4
+    n = size * k
+    face = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(face)
+    w = int(n * 0.045)
+
+    def P(x, y):
+        return (x * n, y * n)
+
+    d.ellipse((P(.04, .04), P(.96, .96)), fill=mix(PANEL, color, 0.16) + (255,), outline=color + (255,), width=w)
+    # eyes and droopy brows
+    for cx, sign in ((.34, -1), (.66, 1)):  # brows rise towards the middle: sad, not angry
+        d.ellipse((P(cx - .055, .38), P(cx + .055, .5)), fill=color + (255,))
+        d.line((P(cx - .11, .3 - .045 * sign), P(cx + .11, .3 + .045 * sign)), fill=color + (255,), width=w,
+               joint="curve")
+    d.arc((P(.27, .64), P(.73, .98)), 200, 340, fill=color + (255,), width=w)
+    # tear under the left eye
+    tear = (120, 190, 255, 255)
+    d.polygon([P(.3, .52), P(.265, .63), P(.335, .63)], fill=tear)
+    d.ellipse((P(.262, .595), P(.338, .675)), fill=tear)
+    return face.resize((size, size), Image.LANCZOS)
+
+
+def render_empty_week(data):
+    """The weekly card for a week nobody played: a sad, rainy, empty scoreboard."""
+    from faceit.level_card import glow, hex_grid, noise, particles
+
+    width, height = WIDE_W, 760
+    sad = (93, 156, 236)
+    img = Image.new("RGBA", (width, height), BG + (255,))
+    img.alpha_composite(glow((width, height), (1290, 380), 520, sad, 0.35))
+    hex_grid(img, (255, 255, 255), 10)
+    draw = ImageDraw.Draw(img)
+
+    # ghost of an empty scoreboard behind the face
+    tx, tw = LEFT_W, width - LEFT_W - 28
+    draw.rounded_rectangle((tx, 28, tx + tw, height - 28), 14, fill=PANEL)
+    draw.rounded_rectangle((tx, 28, tx + tw, 34), 3, fill=CT_COL)
+    text(draw, (tx + 100, 68), "GRACZ", font("SemiBold", 19), MUTED, "lm")
+    for label, off in (("ELO", 600), ("GRY", 710), ("W / L", 810), ("K/D", 920), ("ADR", 1020)):
+        text(draw, (tx + off, 68), label, font("SemiBold", 19), MUTED, "mm")
+    for i in range(7):
+        top = 92 + i * 92
+        if top + 92 > height - 40:
+            break
+        if i % 2:
+            draw.rectangle((tx, top, tx + tw, top + 92), fill=PANEL2)
+        mid = top + 46
+        draw.ellipse((tx + 22, mid - 30, tx + 82, mid + 30), outline=TRACK, width=3)
+        draw.rounded_rectangle((tx + 100, mid - 10, tx + 100 + 180 + (i * 53) % 120, mid + 10), 10, fill=TRACK)
+        for off in (600, 710, 810, 920, 1020):
+            text(draw, (tx + off, mid), "—", font("Medium", 28), TRACK, "mm")
+    # rain over the empty table, then the face
+    particles(img, (tx + 20, 40, tx + tw - 20, height - 40), sad, up=False, count=90, seed=11)
+    face_size = 330
+    fx, fy = tx + tw // 2 - face_size // 2, height // 2 - face_size // 2 - 10
+    img.alpha_composite(glow((width, height), (fx + face_size // 2, fy + face_size // 2), 300, sad, 0.45))
+    img.alpha_composite(sad_face(face_size, sad), (fx, fy))
+    draw = ImageDraw.Draw(img)
+    pill_w = 420
+    px = tx + tw // 2 - pill_w // 2
+    py = fy + face_size + 22
+    draw.rounded_rectangle((px, py, px + pill_w, py + 52), 26, fill=PANEL2 + (255,), outline=sad + (255,), width=2)
+    text(draw, (px + pill_w // 2, py + 26), "0 meczów  ·  0 killi  ·  0 ELO", font("Bold", 24), TXT, "mm")
+
+    # left column: the usual header and a short message
+    left_w = LEFT_W - 56
+    rgb = img.convert("RGB")
+    draw = ImageDraw.Draw(rgb)
+    draw.rectangle((0, 0, width, 6), fill=ORANGE)
+    y = draw_header(rgb, draw, data, 28, 28, left_w) + 40
+    text(draw, (28, y + 30), "CISZA NA", nick_font(58), TXT, "lm")
+    text(draw, (28, y + 92), "SERWERACH", nick_font(58), CT_COL, "lm")
+    y += 150
+    for line in ("W tym tygodniu nikt z ekipy", "nie zagrał ani jednego meczu."):
+        text(draw, (28, y), line, font("Medium", 26), MUTED, "lm")
+        y += 38
+    y += 30
+    chips = [("Wymówki", "∞"), ("Tęsknota", "100%"), ("Nagrody", "0")]
+    cx = 28
+    for label, value in chips:
+        cw = int(draw.textlength(label, font=font("Medium", 22)) + draw.textlength(value, font=font("Bold", 26)) + 44)
+        draw.rounded_rectangle((cx, y, cx + cw, y + 50), 10, fill=PANEL)
+        text(draw, (cx + 16, y + 25), label, font("Medium", 22), MUTED, "lm")
+        text(draw, (cx + cw - 16, y + 25), value, font("Bold", 26), TXT, "rm")
+        cx += cw + 12
+    text(draw, (28, height - 40), "Zagrajcie coś, to w przyszłym tygodniu będą nagrody.", font("Medium", 20), GREY,
+         "lm")
+    noise_img = rgb.convert("RGBA")
+    noise(noise_img, 6)
+    return to_png(noise_img.convert("RGB"))
+
+
 def render_weekly(data):
     """Returns PNG bytes; see collect_weekly_data in faceit/tygodniowka.py for the data shape."""
     players = data["players"]
+    if not players:
+        return render_empty_week(data)
     with ThreadPoolExecutor(max_workers=6) as pool:
         images = list(pool.map(lambda p: circle_avatar(fetch_image(p["avatar"]), 64) if p.get("avatar") else None,
                                players))
@@ -210,10 +307,6 @@ def render_weekly(data):
     left_w = LEFT_W - 56
     y = draw_header(img, draw, data, 28, 28, left_w) + 16
     awards_bottom = draw_awards(img, draw, data["awards"], 28, y, left_w)
-    if players:
-        table_bottom = draw_players(img, draw, players, avatars, LEFT_W, 28, WIDE_W - LEFT_W - 28)
-    else:
-        table_bottom = 128
-        text(draw, (LEFT_W + 20, 80), "Nikt nie zagrał w tym okresie.", font("SemiBold", 30), MUTED, "lm")
+    table_bottom = draw_players(img, draw, players, avatars, LEFT_W, 28, WIDE_W - LEFT_W - 28)
     bottom = max(awards_bottom, table_bottom) + 28
     return to_png(img.crop((0, 0, WIDE_W, bottom)))
