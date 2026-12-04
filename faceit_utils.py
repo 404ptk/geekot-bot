@@ -287,7 +287,7 @@ async def setup_faceit_commands(client: discord.Client, tree: app_commands.Comma
         faceit_nick_autocomplete=faceit_nick_autocomplete,
     )
 
-    from faceit.analysis import register_analysis_command
+    from faceit.analiza import register_analysis_command
 
     register_analysis_command(
         tree=tree,

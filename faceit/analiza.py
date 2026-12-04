@@ -1,0 +1,356 @@
+"""/analiza: one image card per player with the most interesting facts from their CS2 history."""
+import asyncio
+import io
+import logging
+import random
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+import discord
+import requests
+from discord import app_commands
+
+from faceit import card_cache
+from faceit.maps import MapsError, fetch_player, stat_number
+
+logger = logging.getLogger(__name__)
+WARSAW = ZoneInfo("Europe/Warsaw")
+API = "https://open.faceit.com/data/v4"
+HISTORY = 500   # matches with teams / score / time
+STATS = 300     # of those, matches with personal stats (the stats endpoint stops at offset 200)
+FACTS = 6
+DAYS = ["poniedziałki", "wtorki", "środy", "czwartki", "piątki", "soboty", "niedziele"]
+
+GREEN, RED, ORANGE, BLUE, YELLOW, PURPLE = (70, 190, 110), (229, 72, 77), (255, 85, 0), (93, 156, 236), \
+    (230, 180, 60), (170, 120, 240)
+
+
+@dataclass
+class Match:
+    start: float
+    end: float
+    win: bool
+    own: int | None
+    opp: int | None
+    mates: list
+    opponents: list
+    map: str | None = None
+    kills: float | None = None
+    adr: float | None = None
+    hs: float | None = None
+    half: float | None = None
+    quads: float = 0
+    aces: float = 0
+    session_index: int = 0
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def date(self):
+        return datetime.fromtimestamp(self.start, WARSAW)
+
+
+def _pages(player_id, path, count, params=None):
+    import faceit_utils as fu
+
+    items = []
+    for offset in range(0, count, 100):
+        try:
+            response = requests.get(f"{API}/players/{player_id}/{path}", timeout=20,
+                                    headers={"Authorization": f"Bearer {fu.FACEIT_API_KEY}"},
+                                    params=dict(params or {}, limit=100, offset=offset))
+        except requests.RequestException:
+            break
+        if response.status_code != 200:
+            break
+        page = response.json().get("items") or []
+        items.extend(page)
+        if len(page) < 100:
+            break
+    return items
+
+
+def parse_matches(player_id, history, stats):
+    """Finished 5v5 CS2 matches, oldest first, joined with personal stats where available."""
+    by_id = {s.get("stats", {}).get("Match Id"): s.get("stats", {}) for s in stats}
+    matches = []
+    for item in history:
+        try:
+            if item.get("status") != "finished" or item.get("game_mode") not in (None, "", "5v5"):
+                continue
+            teams = item["teams"]
+            side = next((k for k, t in teams.items()
+                         if any(p.get("player_id") == player_id for p in t.get("players", []))), None)
+            if side is None or item["results"].get("winner") not in teams:
+                continue
+            score = item["results"].get("score") or {}
+            other = next(k for k in teams if k != side)
+            values = by_id.get(item["match_id"], {})
+            half = stat_number(values, "First Half Score")
+            hs = stat_number(values, "Headshots %")
+            matches.append(Match(
+                start=float(item["started_at"]), end=float(item["finished_at"]),
+                win=item["results"]["winner"] == side,
+                own=int(score[side]) if str(score.get(side, "")).isdigit() else None,
+                opp=int(score[other]) if str(score.get(other, "")).isdigit() else None,
+                mates=[p.get("nickname") for p in teams[side].get("players", [])
+                       if p.get("player_id") != player_id and p.get("nickname")],
+                opponents=[p.get("nickname") for p in teams[other].get("players", []) if p.get("nickname")],
+                map=str(values.get("Map") or "").replace("de_", "").capitalize() or None,
+                kills=stat_number(values, "Kills"), adr=stat_number(values, "ADR"),
+                hs=hs if hs is not None and hs <= 100 else None,
+                half=half if half is not None and half <= 12 else None,
+                quads=stat_number(values, "Quadro Kills") or 0, aces=stat_number(values, "Penta Kills") or 0,
+            ))
+        except (KeyError, TypeError, ValueError, StopIteration):
+            continue
+    matches.sort(key=lambda m: m.start)
+    # position inside a gaming session (a break of more than 90 minutes starts a new one)
+    previous = None
+    for match in matches:
+        new = previous is None or (match.start - previous.end) > 90 * 60
+        match.session_index = 1 if new else previous.session_index + 1
+        previous = match
+    return matches
+
+
+def wr(matches):
+    return 100 * sum(m.win for m in matches) / len(matches) if matches else None
+
+
+def plural_games(n):
+    if n == 1:
+        return "1 mecz"
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return f"{n} mecze"
+    return f"{n} meczów"
+
+
+def fact(key, icon, title, value, sub, color, score):
+    return {"key": key, "icon": icon, "title": title, "value": value, "sub": sub, "color": color, "score": score}
+
+
+def streak_facts(matches):
+    best = {True: (0, None, None), False: (0, None, None)}
+    run, start = 0, None
+    for i, match in enumerate(matches):
+        if i and match.win == matches[i - 1].win:
+            run += 1
+        else:
+            run, start = 1, match
+        if run > best[match.win][0]:
+            best[match.win] = (run, start, match)
+    out = []
+    length, first, last = best[True]
+    if length >= 5:
+        out.append(fact("win_streak", "crown", "NAJDŁUŻSZA SERIA WYGRANYCH", f"{length} z rzędu",
+                        f"{first.date:%d.%m.%Y} – {last.date:%d.%m.%Y}", GREEN, length / 4))
+    length, first, last = best[False]
+    if length >= 5:
+        out.append(fact("loss_streak", "trend_down", "NAJDŁUŻSZA SERIA PORAŻEK", f"{length} z rzędu",
+                        f"{first.date:%d.%m.%Y} – {last.date:%d.%m.%Y}", RED, length / 4))
+    return out
+
+
+def time_facts(matches):
+    out = []
+    buckets = {"rano": [], "popołudniu": [], "wieczorem": [], "w nocy": []}
+    for m in matches:
+        hour = m.date.hour
+        key = "rano" if 6 <= hour < 12 else "popołudniu" if hour < 18 else "wieczorem" if 18 <= hour < 23 else "w nocy"
+        buckets[key].append(m)
+    rated = [(k, wr(v), len(v)) for k, v in buckets.items() if len(v) >= 15]
+    if len(rated) >= 2:
+        best, worst = max(rated, key=lambda r: r[1]), min(rated, key=lambda r: r[1])
+        diff = best[1] - worst[1]
+        if diff >= 6:
+            out.append(fact("hour", "hourglass", "NAJLEPIEJ GRA", f"{best[0]} · {best[1]:.0f}%",
+                            f"{worst[0]} tylko {worst[1]:.0f}% ({plural_games(worst[2])})", BLUE, diff / 6))
+    days = [[] for _ in range(7)]
+    for m in matches:
+        days[m.date.weekday()].append(m)
+    rated = [(i, wr(d), len(d)) for i, d in enumerate(days) if len(d) >= 12]
+    if len(rated) >= 3:
+        best = max(rated, key=lambda r: r[1])
+        worst = min(rated, key=lambda r: r[1])
+        if best[1] - worst[1] >= 10:
+            out.append(fact("weekday", "crown", "SZCZĘŚLIWY DZIEŃ", f"{DAYS[best[0]]} · {best[1]:.0f}%",
+                            f"najgorzej {DAYS[worst[0]]}: {worst[1]:.0f}%", YELLOW, (best[1] - worst[1]) / 8))
+    hours = sum(max(0, m.end - m.start) for m in matches) / 3600
+    if hours >= 5:
+        avg = 60 * hours / len(matches)
+        out.append(fact("hours", "hourglass", "CZAS NA SERWERZE", f"{hours:.0f} h",
+                        f"{len(matches)} meczów · średnio {avg:.0f} min na mecz", PURPLE, 1.0 + hours / 400))
+    return out
+
+
+def mental_facts(matches):
+    out = []
+    after_loss = [m for p, m in zip(matches, matches[1:]) if not p.win and m.start - p.end < 3600]
+    after_win = [m for p, m in zip(matches, matches[1:]) if p.win and m.start - p.end < 3600]
+    if len(after_loss) >= 20 and len(after_win) >= 20:
+        diff = wr(after_win) - wr(after_loss)
+        if abs(diff) >= 6:
+            title = "TILT" if diff > 0 else "ODPORNY NA TILT"
+            sub = (f"po wygranej {wr(after_win):.0f}%, po porażce {wr(after_loss):.0f}%")
+            out.append(fact("tilt", "frown" if diff > 0 else "shield", title,
+                            f"{wr(after_loss):.0f}% po porażce", sub, RED if diff > 0 else GREEN, abs(diff) / 6))
+    early = [m for m in matches if m.session_index <= 2]
+    late = [m for m in matches if m.session_index >= 5]
+    if len(late) >= 15 and len(early) >= 15:
+        diff = wr(early) - wr(late)
+        if abs(diff) >= 6:
+            tired = diff > 0
+            out.append(fact("session", "trend_down" if tired else "bolt",
+                            "ZMĘCZENIE" if tired else "ROZKRĘCA SIĘ",
+                            f"{wr(late):.0f}% od 5. meczu",
+                            f"w 1–2 meczu sesji: {wr(early):.0f}% · {plural_games(len(late))} w długich sesjach",
+                            RED if tired else GREEN, abs(diff) / 6))
+    longest = max_session = 0
+    for m in matches:
+        if m.session_index > longest:
+            longest, max_session = m.session_index, m
+    if longest >= 6:
+        out.append(fact("marathon", "hourglass", "MARATON", f"{longest} meczów z rzędu",
+                        f"najdłuższa sesja: {max_session.date:%d.%m.%Y}", ORANGE, longest / 5))
+    return out
+
+
+def match_facts(matches):
+    out = []
+    comebacks = [m for m in matches if m.win and m.half is not None and m.half <= 4]
+    behind = [m for m in matches if m.half is not None and m.half <= 4]
+    if comebacks:
+        out.append(fact("comeback", "bolt", "COMEBACKI", f"{len(comebacks)}× z 4:8 lub gorzej",
+                        f"wygrane mimo przegranej połowy · {100 * len(comebacks) / len(behind):.0f}% takich meczów",
+                        GREEN, 0.8 + len(comebacks) / 3))
+    ot = [m for m in matches if m.own is not None and m.opp is not None and m.own + m.opp > 24]
+    if len(ot) >= 4:
+        out.append(fact("overtime", "shield", "DOGRYWKI", f"{len(ot)} · {wr(ot):.0f}% wygranych",
+                        f"najdłuższa: {max(ot, key=lambda m: m.own + m.opp).own}:"
+                        f"{max(ot, key=lambda m: m.own + m.opp).opp}", YELLOW, 0.8 + abs(wr(ot) - 50) / 15))
+    close = [m for m in matches if m.own is not None and m.opp is not None and abs(m.own - m.opp) <= 2]
+    if len(close) >= 10:
+        rate = wr(close)
+        out.append(fact("close", "crosshair", "NA STYKU", f"{rate:.0f}% wygranych",
+                        f"{plural_games(len(close))} różnicą 1–2 rund", GREEN if rate >= 50 else RED,
+                        abs(rate - 50) / 7))
+    stat = [m for m in matches if m.kills is not None]
+    if stat:
+        top = max(stat, key=lambda m: m.kills)
+        out.append(fact("kills", "crosshair", "REKORD KILLI", f"{top.kills:.0f} killi",
+                        f"{top.map or 'mapa?'} · {top.own}:{top.opp} · {top.date:%d.%m.%Y}", ORANGE,
+                        1.0 + max(0, top.kills - 30) / 6))
+        with_adr = [m for m in stat if m.adr is not None]
+        if with_adr:
+            top = max(with_adr, key=lambda m: m.adr)
+            out.append(fact("adr", "bolt", "REKORD ADR", f"{top.adr:.0f} ADR",
+                            f"{top.map or 'mapa?'} · {top.kills:.0f} killi · {top.date:%d.%m.%Y}", ORANGE,
+                            0.9 + max(0, top.adr - 130) / 30))
+        aces, quads = sum(m.aces for m in stat), sum(m.quads for m in stat)
+        if aces or quads >= 5:
+            out.append(fact("aces", "crown", "ACE I 4K", f"{aces:.0f} ace · {quads:.0f}× 4k",
+                            f"w ostatnich {plural_games(len(stat))}", YELLOW, 1.0 + aces * 0.6 + quads / 20))
+    maps = Counter(m.map for m in stat if m.map)
+    if maps:
+        name, games = maps.most_common(1)[0]
+        rate = wr([m for m in stat if m.map == name])
+        out.append(fact("map", "entry", "ULUBIONA MAPA", f"{name} · {rate:.0f}%",
+                        f"{plural_games(games)} · {100 * games / len(stat):.0f}% wszystkich gier", BLUE,
+                        0.6 + games / len(stat)))
+    return out
+
+
+def people_facts(matches):
+    out = []
+    mates = Counter(n for m in matches for n in m.mates)
+    if mates:
+        nick, games = mates.most_common(1)[0]
+        if games >= 10:
+            rate = wr([m for m in matches if nick in m.mates])
+            out.append(fact("mate", "shield", "NAJCZĘSTSZY KOMPAN", nick,
+                            f"{plural_games(games)} razem · {rate:.0f}% wygranych", BLUE, 0.9 + games / 80))
+    opponents = Counter(n for m in matches for n in m.opponents)
+    if opponents:
+        nick, games = opponents.most_common(1)[0]
+        if games >= 3:
+            won = sum(m.win for m in matches if nick in m.opponents)
+            out.append(fact("nemesis", "frown", "STAŁY RYWAL", nick,
+                            f"{plural_games(games)} przeciwko · bilans {won}:{games - won}",
+                            RED if won < games - won else GREEN, 0.7 + games / 4))
+    return out
+
+
+def pick_facts(facts, seed, count=FACTS):
+    """The most interesting facts, shuffled a little so the card is not the same every time."""
+    rng = random.Random(seed)
+    ranked = sorted(facts, key=lambda f: f["score"] * rng.uniform(0.7, 1.3), reverse=True)
+    return ranked[:count]
+
+
+def collect_facts(matches):
+    return streak_facts(matches) + time_facts(matches) + mental_facts(matches) + match_facts(matches) + \
+        people_facts(matches)
+
+
+def collect_analysis_data(nickname, player=None, seed=None):
+    player = player or fetch_player(nickname)
+    pid = player["player_id"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        history = pool.submit(_pages, pid, "history", HISTORY, {"game": "cs2"})
+        stats = pool.submit(_pages, pid, "games/cs2/stats", STATS)
+        history, stats = history.result(), stats.result()
+    matches = parse_matches(pid, history, stats)
+    if len(matches) < 20:
+        raise MapsError("Za mało rozegranych meczów CS2, żeby znaleźć coś ciekawego (min. 20).")
+    facts = pick_facts(collect_facts(matches), seed if seed is not None else f"{pid}:{datetime.now():%Y-%m-%d}")
+    cs2 = player.get("games", {}).get("cs2", {})
+    return {
+        "player": {"nickname": player["nickname"], "avatar": player.get("avatar"),
+                   "elo": cs2.get("faceit_elo", 0), "level": cs2.get("skill_level", 0),
+                   "country": str(player.get("country") or "").lower()},
+        "facts": facts,
+        "games": len(matches), "winrate": wr(matches),
+        "since": matches[0].date, "hours": sum(max(0, m.end - m.start) for m in matches) / 3600,
+    }
+
+
+def build_analysis(nickname):
+    """PNG of the facts card; the same facts for the whole day, new ones after a new match or the next day."""
+    import faceit_utils as fu
+    from faceit.analiza_card import render_analysis
+
+    player = fetch_player(nickname)
+    latest = (fu.get_faceit_player_matches(player["player_id"], limit=1) or [{}])[0].get("stats", {}).get("Match Id")
+    key = f"analiza:{player['player_id']}:{latest}:{datetime.now():%Y-%m-%d}"
+    png = card_cache.get(key)
+    if png is None:
+        png = render_analysis(collect_analysis_data(nickname, player))
+        card_cache.put(key, png)
+    return png, player["nickname"]
+
+
+def register_analysis_command(tree, guild, faceit_nick_autocomplete):
+    @tree.command(name="analiza", description="Ciekawostki z historii CS2 gracza Faceit", guild=guild)
+    @app_commands.describe(nick="Nick gracza Faceit")
+    @app_commands.autocomplete(nick=faceit_nick_autocomplete)
+    async def analiza(interaction: discord.Interaction, nick: str):
+        await interaction.response.defer()
+        try:
+            png, nickname = await asyncio.to_thread(build_analysis, nick)
+        except MapsError as error:
+            await interaction.followup.send(embed=discord.Embed(
+                title="❌ Błąd", description=str(error), color=discord.Color.red()))
+            return
+        except Exception:
+            logger.exception("analysis card failed for %s", nick)
+            await interaction.followup.send(embed=discord.Embed(
+                title="❌ Błąd", description="Nie udało się wygenerować grafiki.", color=discord.Color.red()))
+            return
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="Profil", emoji="👤",
+                                        url=f"https://www.faceit.com/pl/players/{quote(nickname, safe='')}"))
+        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="analiza.png"), view=view)
