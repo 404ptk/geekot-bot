@@ -316,6 +316,14 @@ async def setup_faceit_commands(client: discord.Client, tree: app_commands.Comma
         faceit_nick_autocomplete=faceit_nick_autocomplete,
     )
 
+    from faceit.duety import register_duety_command
+
+    register_duety_command(
+        tree=tree,
+        guild=guild,
+        faceit_nick_autocomplete=faceit_nick_autocomplete,
+    )
+
     from faceit.scout import register_scout_command
 
     register_scout_command(tree=tree, guild=guild)
