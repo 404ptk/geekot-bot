@@ -134,7 +134,7 @@ class ExcusesPanel(discord.ui.LayoutView):
         if self.show_help:
             container.add_item(discord.ui.TextDisplay(
                 "### Jak korzystać z panelu\n"
-                "**Losuj** — wybierz losową wymówkę.\n"
+                "**Losuj** — wyślij losową wymówkę jako osobną wiadomość na czacie.\n"
                 "**Dodaj** — wpisz nową wymówkę w formularzu (maks. 500 znaków).\n"
                 "**Lista** — przeglądaj wymówki i wybierz jedną z menu, aby zobaczyć całość.\n"
                 "**Usuń** — usuń wybraną wymówkę.\n"
@@ -189,8 +189,18 @@ class ExcusesPanel(discord.ui.LayoutView):
         if action == "add":
             await interaction.response.send_modal(AddExcuseModal(self))
             return
-        self.notice = ""
         entries = load_wymowki()
+        if action == "random":
+            if not entries:
+                await reply(interaction, "Brak wymówek do wylosowania.")
+                return
+            embed = discord.Embed(title="🎭 Wymówka Masnego",
+                                  description=f"*„{escaped(random.choice(entries))}”*", color=0x9B59B6)
+            embed.set_footer(text=f"Wylosował(a): {interaction.user.display_name}",
+                             icon_url=interaction.user.display_avatar.url)
+            await interaction.response.send_message(embed=embed, allowed_mentions=MENTIONS)
+            return
+        self.notice = ""
         if action == "delete":
             if self.selected is None or entries != self.selection_snapshot:
                 self.selected = None
@@ -202,13 +212,7 @@ class ExcusesPanel(discord.ui.LayoutView):
                 self.notice = "🗑️ Usunięto wymówkę."
         else:
             self.show_help = action == "help"
-            if action == "random" and entries:
-                self.selected = random.randrange(len(entries))
-                self.selection_snapshot = entries.copy()
-                self.page = self.selected // PAGE_SIZE
-                self.detail_page = 0
-                self.notice = "🎲 Wylosowana wymówka:"
-            elif action in ("previous", "next"):
+            if action in ("previous", "next"):
                 self.page += 1 if action == "next" else -1
                 self.selected = None
                 self.detail_page = 0

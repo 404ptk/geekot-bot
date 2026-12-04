@@ -209,11 +209,14 @@ class ChallengesPanel(discord.ui.LayoutView):
             if not records:
                 await reply(interaction, "Brak wyzwań do wylosowania.")
                 return
-            record = random.choice(records)
-            self.selected_id = record["id"]
-            self.page = records.index(record) // PAGE_SIZE
-            self.detail_page = 0
-            self.drawn = True
+            text = escaped(random.choice(records)["text"])
+            if len(text) > 4096:
+                text = text[:4095] + "…"
+            embed = discord.Embed(title="🎲 Wylosowane wyzwanie CS2", description=text, color=0xE67E22)
+            embed.set_footer(text=f"Wylosował(a): {interaction.user.display_name}",
+                             icon_url=interaction.user.display_avatar.url)
+            await interaction.response.send_message(embed=embed, allowed_mentions=MENTIONS)
+            return
         elif action in ("previous", "next"):
             self.page += 1 if action == "next" else -1
             self.selected_id = None
