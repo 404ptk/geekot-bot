@@ -386,7 +386,6 @@ async def on_message(message):
 
         status = await message.channel.send("Generuję FACEIT LIVE…")
         try:
-            import asyncio
             from faceit.live import build_faceit_live_image
 
             buffer = await asyncio.to_thread(build_faceit_live_image)
