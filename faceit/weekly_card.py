@@ -10,9 +10,6 @@ from faceit.last_card import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-EMOJI_DIR = ROOT / "images/emoji/twemoji"
-# Twemoji graphics by Twitter / jdecked, CC-BY 4.0
-EMOJI_URL = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/{code}.png"
 ROW_H = 92
 
 
@@ -32,19 +29,50 @@ def circle_avatar(image, size):
     return image
 
 
-def get_emoji(code):
-    """Twemoji PNG for a codepoint (e.g. "1f410"), downloaded once and cached like the flags."""
-    path = EMOJI_DIR / f"{code}.png"
-    if path.exists():
-        try:
-            return Image.open(path).convert("RGBA")
-        except OSError:
-            path.unlink(missing_ok=True)
-    emoji = fetch_image(EMOJI_URL.format(code=code))
-    if emoji is not None:
-        EMOJI_DIR.mkdir(parents=True, exist_ok=True)
-        emoji.save(path)
-    return emoji
+def draw_icon(name, size, color):
+    """Simple line icons drawn at 4x and downsampled for smooth edges."""
+    scale = 4
+    n = size * scale
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    w = max(2, int(n * 0.09))  # stroke width
+
+    def P(x, y):
+        return (x * n, y * n)
+
+    if name == "crown":
+        d.polygon([P(.12, .78), P(.12, .32), P(.33, .52), P(.5, .2), P(.67, .52), P(.88, .32), P(.88, .78)], fill=color)
+        for cx, cy in ((.12, .27), (.5, .15), (.88, .27)):
+            d.ellipse((P(cx - .06, cy - .06), P(cx + .06, cy + .06)), fill=color)
+    elif name == "frown":
+        d.ellipse((P(.1, .1), P(.9, .9)), outline=color, width=w)
+        d.ellipse((P(.31, .33), P(.41, .43)), fill=color)
+        d.ellipse((P(.59, .33), P(.69, .43)), fill=color)
+        d.arc((P(.3, .58), P(.7, .9)), 200, 340, fill=color, width=w)
+    elif name == "hourglass":
+        d.line((P(.2, .12), P(.8, .12)), fill=color, width=w)
+        d.line((P(.2, .88), P(.8, .88)), fill=color, width=w)
+        d.line((P(.27, .12), P(.5, .5), P(.73, .12)), fill=color, width=w, joint="curve")
+        d.line((P(.27, .88), P(.5, .5), P(.73, .88)), fill=color, width=w, joint="curve")
+        d.polygon([P(.33, .86), P(.5, .64), P(.67, .86)], fill=color)
+    elif name == "trend_down":
+        d.line((P(.1, .25), P(.38, .52), P(.55, .38), P(.86, .74)), fill=color, width=w, joint="curve")
+        d.polygon([P(.92, .82), P(.62, .8), P(.88, .54)], fill=color)
+    elif name == "bolt":
+        d.polygon([P(.58, .06), P(.2, .56), P(.46, .56), P(.38, .94), P(.8, .4), P(.53, .4)], fill=color)
+    elif name == "crosshair":
+        d.ellipse((P(.18, .18), P(.82, .82)), outline=color, width=w)
+        for a, b in (((.5, .04), (.5, .34)), ((.5, .66), (.5, .96)), ((.04, .5), (.34, .5)), ((.66, .5), (.96, .5))):
+            d.line((P(*a), P(*b)), fill=color, width=w)
+        d.ellipse((P(.44, .44), P(.56, .56)), fill=color)
+    elif name == "entry":
+        d.line((P(.55, .12), P(.86, .12), P(.86, .88), P(.55, .88)), fill=color, width=w, joint="curve")
+        d.line((P(.1, .5), P(.6, .5)), fill=color, width=w)
+        d.polygon([P(.7, .5), P(.44, .27), P(.44, .73)], fill=color)
+    elif name == "shield":
+        d.polygon([P(.5, .06), P(.88, .2), P(.84, .56), P(.5, .94), P(.16, .56), P(.12, .2)], fill=color)
+        d.line((P(.32, .5), P(.46, .65), P(.7, .36)), fill=PANEL, width=w, joint="curve")
+    return img.resize((size, size), Image.LANCZOS)
 
 
 def draw_header(draw, data, x, y, width):
@@ -66,30 +94,30 @@ def draw_header(draw, data, x, y, width):
 
 
 def draw_awards(img, draw, awards, x, y, width):
-    for label, nick, value, color, emoji_code in awards:
+    for label, nick, value, color, icon in awards:
         h = AWARD_H - 12
-        # tinted gradient from the award colour into the panel, with a faded emoji on the right
+        # tinted gradient from the award colour into the panel, with a faded copy of the icon
         card = Image.new("RGB", (width, h), PANEL2)
         cd = ImageDraw.Draw(card)
         for i in range(width):
             t = max(0.0, 1 - i / (width * 0.75))
             cd.line((i, 0, i, h), fill=mix(PANEL2, color, 0.22 * t))
-        emoji = get_emoji(emoji_code)
-        if emoji is not None:
-            ghost = emoji.resize((120, 120), Image.LANCZOS)
-            ghost.putalpha(ghost.getchannel("A").point(lambda a: int(a * 0.06)))
-            card.paste(ghost, (int(width * 0.52), (h - 120) // 2 + 14), ghost)
+        ghost = draw_icon(icon, 120, color)
+        ghost.putalpha(ghost.getchannel("A").point(lambda a: int(a * 0.07)))
+        card.paste(ghost, (int(width * 0.52), (h - 120) // 2 + 14), ghost)
         mask = Image.new("L", (width, h), 0)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, h - 1), 12, fill=255)
         img.paste(card, (x, y), mask)
         draw.rounded_rectangle((x, y, x + 6, y + h), 3, fill=color)
 
-        if emoji is not None:
-            draw.ellipse((x + 22, y + h // 2 - 28, x + 78, y + h // 2 + 28), fill=mix(PANEL, color, 0.25))
-            paste(img, emoji.resize((36, 36), Image.LANCZOS), (x + 32, y + h // 2 - 18))
+        draw.ellipse((x + 22, y + h // 2 - 28, x + 78, y + h // 2 + 28), fill=mix(PANEL, color, 0.22))
+        paste(img, draw_icon(icon, 32, color), (x + 34, y + h // 2 - 16))
         tx = x + 96
-        text(draw, (tx, y + 26), label, font("Bold", 18), color, "lm")
-        text(draw, (tx, y + 58), nick, fit_text(draw, nick, "Bold", 30, width - 300), TXT, "lm")
+        text(draw, (tx, y + 22), label, font("Bold", 22), color, "lm")
+        size = 34
+        while size > 20 and draw.textlength(nick, font=nick_font(size)) > width - 300:
+            size -= 2
+        text(draw, (tx, y + 58), nick, nick_font(size), TXT, "lm")
         text(draw, (x + width - 22, y + h // 2), value, font("Bold", 30), TXT, "rm")
         y += AWARD_H
     return y
@@ -115,7 +143,10 @@ def draw_players(img, draw, players, avatars, x, y, width):
         paste(img, avatars.get(p["nick"]), (x + 22, mid - 32))
         badge = level_icon(p["level"], 30) if p.get("level") else None
         paste(img, badge, (x + 66, mid + 4))
-        text(draw, (x + 100, mid - 12), p["nick"], fit_text(draw, p["nick"], "Bold", 30, 420), TXT, "lm")
+        size = 36
+        while size > 22 and draw.textlength(p["nick"], font=nick_font(size)) > 420:
+            size -= 2
+        text(draw, (x + 100, mid - 14), p["nick"], nick_font(size), TXT, "lm")
         if p["partner"]:
             partner = f"najczęściej z: {p['partner'][0]} ({p['partner'][1]})"
         else:

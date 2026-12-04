@@ -301,7 +301,7 @@ def collect_weekly_players(start_ts, end_ts, snapshot_elos):
 
 
 def weekly_awards(players):
-    """(label, nick, value, colour, twemoji code) for the awards column; same rules as the old text summary."""
+    """(label, nick, value, colour, icon name) for the awards column; same rules as the old text summary."""
     from faceit.last_card import CT_COL, GREEN, ORANGE, RED, YELLOW
 
     if not players:
@@ -312,27 +312,27 @@ def weekly_awards(players):
 
     goat, troll = max(players, key=score), min(players, key=score)
     awards = [
-        ("GOAT TYGODNIA", goat["nick"], f"{goat['kd']:.2f} K/D", GREEN, "1f410"),
-        ("TROLL TYGODNIA", troll["nick"], f"{troll['kd']:.2f} K/D", RED, "1f921"),
+        ("GOAT", goat["nick"], f"{goat['kd']:.2f} K/D", GREEN, "crown"),
+        ("TROLL", troll["nick"], f"{troll['kd']:.2f} K/D", RED, "frown"),
     ]
     busiest = max(players, key=lambda p: p["games"])
-    awards.append(("BEZROBOTNY TYGODNIA", busiest["nick"], f"{busiest['games']} gier", YELLOW, "1f6cc"))
+    awards.append(("BEZROBOTNY", busiest["nick"], f"{busiest['games']} gier", YELLOW, "hourglass"))
     losers = [p for p in players if p["elo_diff"] is not None and p["elo_diff"] < 0]
     if losers:
         syzyf = min(losers, key=lambda p: p["elo_diff"])
-        awards.append(("SYZYF TYGODNIA", syzyf["nick"], f"{syzyf['elo_diff']} ELO", RED, "1faa8"))
+        awards.append(("SYZYF", syzyf["nick"], f"{syzyf['elo_diff']} ELO", RED, "trend_down"))
     best_adr = max(players, key=lambda p: p["adr"])
-    awards.append(("NAJLEPSZY ADR", best_adr["nick"], f"{best_adr['adr']:.1f}", ORANGE, "1f52b"))
+    awards.append(("NAJLEPSZY ADR", best_adr["nick"], f"{best_adr['adr']:.1f}", ORANGE, "bolt"))
     killer = max(players, key=lambda p: p["avg_kills"])
-    awards.append(("NAJWIĘCEJ KILLI / MECZ", killer["nick"], f"{killer['avg_kills']:.1f}", ORANGE, "1f480"))
+    awards.append(("NAJWIĘCEJ KILLI / MECZ", killer["nick"], f"{killer['avg_kills']:.1f}", ORANGE, "crosshair"))
     entry = [p for p in players if p["entry_count"]]
     if entry:
         best = max(entry, key=lambda p: p["entry_wr"] * p["entry_count"])
-        awards.append(("ENTRY FRAGGER", best["nick"], f"{best['entry_wr']:.0f}% z {best['entry_count']}", CT_COL, "1f4cd"))
+        awards.append(("ENTRY FRAGGER", best["nick"], f"{best['entry_wr']:.0f}% z {best['entry_count']}", CT_COL, "entry"))
     clutch = [p for p in players if p["clutch_count"]]
     if clutch:
         best = max(clutch, key=lambda p: p["clutch_wr"] * p["clutch_count"])
-        awards.append(("CLUTCHER", best["nick"], f"{best['clutch_wr']:.0f}% z {best['clutch_count']}", CT_COL, "1f525"))
+        awards.append(("CLUTCHER", best["nick"], f"{best['clutch_wr']:.0f}% z {best['clutch_count']}", CT_COL, "shield"))
     return awards
 
 
@@ -347,7 +347,7 @@ def build_weekly_image(start_ts, end_ts, snapshot_elos, period):
 async def generate_weekly_summary(client, channel_id=None, guild=None, *, previous_weeks=0):
     """
     Image for the current calendar week plus up to two preceding weeks.
-    ELO comparison uses the saved snapshot, whose date is shown in the period line.
+    ELO comparison uses the saved snapshot.
     """
     if type(previous_weeks) is not int or not 0 <= previous_weeks <= 2:
         raise ValueError("Liczba poprzednich tygodni musi wynosić 0, 1 lub 2.")
@@ -361,12 +361,6 @@ async def generate_weekly_summary(client, channel_id=None, guild=None, *, previo
         hour=0, minute=0, second=0, microsecond=0,
     )
     period = format_period(start_dt, end_dt)
-    if snapshot_elos:
-        try:
-            snapshot_day = format_day(datetime.strptime(weekly_stats.get("date") or "", "%Y-%m-%d"))
-        except ValueError:
-            snapshot_day = "?"
-        period += f"  ·  ELO od {snapshot_day}"
     return await asyncio.to_thread(build_weekly_image, start_dt.timestamp(), end_dt.timestamp(), snapshot_elos, period)
 
 
