@@ -2,22 +2,20 @@ from bot_health import monitor, failure as health_failure, skip as health_skip
 import io
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 from typing import Dict, List, Optional, Tuple
 
 import discord
 import requests
 from discord.ext import tasks
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
-from faceit.common import format_faceit_form
-from config.conf_faceit_live_settings import load_config, DEFAULT_CHANNEL_ID
+from config.conf_faceit_live_settings import load_config
 
 
 # Live z grafiką (ten sam kanał co stary embed; odświeżanie co 5 min)
 FACEIT_LIVE_IMAGE_STATE_FILE = "txt/discordfaceit_live_image.json"
-FACEIT_LIVE_IMAGE_CHANNEL_ID = DEFAULT_CHANNEL_ID
 AVATAR_CACHE_DIR = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "images", "faceit_avatars")
 )
@@ -26,30 +24,7 @@ AVATAR_CACHE_META_FILE = "txt/faceit_avatar_cache.json"
 CLIENT_REF = None
 _live_image_lock = None
 
-FC_LVL_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "images", "fc-lvl"))
-FACEIT_LOGO_PATH = os.path.join(FC_LVL_DIR, "faceitlogo.webp")
-EMOJI_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "images", "emoji"))
-FIRE_EMOJI_PATH = os.path.join(EMOJI_DIR, "fire.png")
-CRY_EMOJI_PATH = os.path.join(EMOJI_DIR, "cry.png")
 DEFAULT_AVATAR_URL = "https://www.faceit.com/static/img/avatar.png"
-
-# Faceit-inspired dark palette
-COLOR_BG = (22, 22, 24, 255)
-COLOR_PANEL = (30, 30, 34, 255)
-COLOR_ROW = (38, 38, 44, 255)
-COLOR_ROW_ALT = (34, 34, 40, 255)
-COLOR_TEXT = (240, 240, 242, 255)
-COLOR_MUTED = (140, 140, 150, 255)
-COLOR_LABEL = (170, 170, 180, 255)
-COLOR_ORANGE = (255, 85, 0, 255)
-COLOR_WIN = (57, 211, 83, 255)
-COLOR_LOSS = (240, 80, 80, 255)
-COLOR_NEUTRAL = (90, 90, 98, 255)
-COLOR_GOLD = (255, 200, 87, 255)
-COLOR_SILVER = (192, 202, 216, 255)
-COLOR_BRONZE = (205, 127, 50, 255)
-
-
 
 
 def load_faceit_live_image_state():
@@ -156,29 +131,14 @@ def collect_discordfaceit_player_stats():
             pid = player_data.get("player_id")
             avatar = player_data.get("avatar") or DEFAULT_AVATAR_URL
 
-            last_matches_str = "N/A"
             outcomes: List[str] = []
-            streak_emoji = ""
             if pid:
                 matches = fu.get_faceit_player_matches(pid, limit=5)
                 if matches is None:
                     health_failure("Nie udało się pobrać historii meczów Faceit.")
-                if matches:
-                    for match in matches:
-                        result = match.get("stats", {}).get("Result")
-                        if result == "1":
-                            outcomes.append("W")
-                        elif result == "0":
-                            outcomes.append("L")
-                        else:
-                            outcomes.append("?")
-                    last_matches_str = "/".join(outcomes)
-
-                    if len(outcomes) >= 3:
-                        if outcomes[:3] == ["W", "W", "W"]:
-                            streak_emoji = " 🔥"
-                        elif outcomes[:3] == ["L", "L", "L"]:
-                            streak_emoji = " 😭"
+                for match in matches or []:
+                    result = match.get("stats", {}).get("Result")
+                    outcomes.append("W" if result == "1" else "L" if result == "0" else "?")
 
             player_stats.append(
                 {
@@ -188,55 +148,11 @@ def collect_discordfaceit_player_stats():
                     "elo": player_elo if isinstance(player_elo, int) else 0,
                     "avatar": avatar,
                     "outcomes": outcomes,
-                    "last_matches_raw": last_matches_str,
-                    "last_matches": format_faceit_form(outcomes) if outcomes else "⚪",
-                    "streak_emoji": streak_emoji,
                 }
             )
 
     player_stats.sort(key=lambda x: (x["elo"], x["level"]), reverse=True)
     return player_stats
-
-
-
-
-def _load_font(size: int, *, weight: str = "regular") -> ImageFont.ImageFont:
-    base = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "images", "font"))
-    weight = weight.lower()
-    inter_map = {
-        "bold": "Inter-Bold.ttf",
-        "semibold": "Inter-SemiBold.ttf",
-        "medium": "Inter-Medium.ttf",
-        "regular": "Inter-Regular.ttf",
-    }
-    preferred = [
-        os.path.join(base, "inter", inter_map.get(weight, "Inter-Regular.ttf")),
-        os.path.join(base, "inter", "Inter-Medium.ttf"),
-        os.path.join(base, "inter", "Inter-Regular.ttf"),
-        os.path.join(base, "roboto", "Roboto-Medium.ttf"),
-        r"C:\Windows\Fonts\segoeui.ttf",
-        r"C:\Windows\Fonts\arial.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    for path in preferred:
-        if os.path.isfile(path):
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                continue
-    return ImageFont.load_default()
-
-
-def _text_size(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> Tuple[int, int]:
-    bbox = draw.textbbox((0, 0), text, font=font)
-    return bbox[2] - bbox[0], bbox[3] - bbox[1]
-
-
-def _draw_rounded_rect(draw: ImageDraw.ImageDraw, box, radius: int, fill=None, outline=None, width: int = 1):
-    try:
-        draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
-    except Exception:
-        draw.rectangle(box, fill=fill, outline=outline, width=width)
 
 
 def _circle_crop(img: Image.Image, size: int) -> Image.Image:
@@ -274,81 +190,6 @@ def _get_player_avatar(player: dict, size: int) -> Image.Image:
         except Exception:
             pass
     return _fetch_avatar(player.get("avatar"), size)
-
-
-def _load_level_icon(level: int, size: int) -> Image.Image:
-    path = os.path.join(FC_LVL_DIR, f"{int(level)}.png") if 1 <= int(level) <= 10 else None
-    if path and os.path.isfile(path):
-        try:
-            return Image.open(path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-        except Exception:
-            pass
-    placeholder = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(placeholder)
-    draw.ellipse((1, 1, size - 2, size - 2), fill=(50, 50, 56, 255), outline=COLOR_MUTED)
-    return placeholder
-
-
-def _load_faceit_logo(size: int) -> Optional[Image.Image]:
-    if not os.path.isfile(FACEIT_LOGO_PATH):
-        return None
-    try:
-        return Image.open(FACEIT_LOGO_PATH).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-    except Exception:
-        return None
-
-
-def _rank_color(place: int) -> tuple:
-    if place == 1:
-        return COLOR_GOLD
-    if place == 2:
-        return COLOR_SILVER
-    if place == 3:
-        return COLOR_BRONZE
-    return COLOR_MUTED
-
-
-def _format_delta(delta: int) -> Tuple[str, tuple]:
-    if delta > 0:
-        return f"+{delta}", COLOR_WIN
-    if delta < 0:
-        return str(delta), COLOR_LOSS
-    return "0", COLOR_MUTED
-
-
-def _form_dots_width(count: int, scale: int) -> int:
-    r = 18 * scale
-    gap = 10 * scale
-    n = max(0, min(5, count))
-    if n == 0:
-        return 0
-    return n * (2 * r) + (n - 1) * gap
-
-
-def _draw_form_dots(draw: ImageDraw.ImageDraw, x: int, y: int, outcomes: List[str], scale: int) -> int:
-    """Draw form dots; returns total width used."""
-    r = 18 * scale
-    gap = 10 * scale
-    for i, outcome in enumerate(outcomes[:5]):
-        cx = x + i * (2 * r + gap) + r
-        if outcome == "W":
-            fill = COLOR_WIN
-        elif outcome == "L":
-            fill = COLOR_LOSS
-        else:
-            fill = COLOR_NEUTRAL
-        draw.ellipse((cx - r, y - r, cx + r, y + r), fill=fill)
-    return _form_dots_width(len(outcomes[:5]), scale)
-
-
-def _load_streak_icon(kind: str, size: int) -> Optional[Image.Image]:
-    path = FIRE_EMOJI_PATH if kind == "win" else CRY_EMOJI_PATH
-    if not os.path.isfile(path):
-        return None
-    try:
-        return Image.open(path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-    except Exception:
-        return None
 
 
 LIVE_W = 1400
@@ -664,8 +505,6 @@ async def refresh_faceit_live_image_message():
         except Exception as exc:
             health_failure(exc)
             print(f"Faceit live image: nieoczekiwany błąd odświeżenia: {exc}")
-
-
 
 
 @tasks.loop(minutes=5)
