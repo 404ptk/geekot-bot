@@ -131,7 +131,7 @@ def render_ranking(columns, reset_label, stamp):
         draw_column(img, draw, column, 40 + i * (width + gap), 138, width, col_h)
     text(draw, (WIDE_W // 2, height - 34), "Twoje miejsce jest zaznaczone na zielono  ·  /ranking nick: karta osoby",
          font("Medium", 19), GREY, "mm")
-    return finish(img, VOICE)
+    return finish(img)  # no panel overlay: it starts at LEFT_W, which would cut the voice column in half
 
 
 def render_user(*, name, role_color, avatar, tiles, stamp, reset_label, live=False):
