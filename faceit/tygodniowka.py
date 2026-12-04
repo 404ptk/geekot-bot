@@ -207,12 +207,10 @@ def format_day(date):
 
 
 def format_period(start, end):
-    """e.g. "16–22 listopada 2026" or "16 listopada – 4 grudnia 2026"."""
+    """e.g. "16–22 listopada" or "16 listopada – 4 grudnia" (no year)."""
     if (start.year, start.month) == (end.year, end.month):
-        return f"{start.day}–{end.day} {MONTHS_GENITIVE[end.month - 1]} {end.year}"
-    if start.year == end.year:
-        return f"{format_day(start)} – {format_day(end)} {end.year}"
-    return f"{format_day(start)} {start.year} – {format_day(end)} {end.year}"
+        return f"{start.day}–{end.day} {MONTHS_GENITIVE[end.month - 1]}"
+    return f"{format_day(start)} – {format_day(end)}"
 
 
 def elo_to_faceit_level(elo):

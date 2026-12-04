@@ -10,6 +10,7 @@ from faceit.last_card import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
+FACEIT_LOGO = ROOT / "images/fc-lvl/faceitlogo.webp"
 ROW_H = 92
 
 
@@ -75,10 +76,17 @@ def draw_icon(name, size, color):
     return img.resize((size, size), Image.LANCZOS)
 
 
-def draw_header(draw, data, x, y, width):
-    """Title block at the top of the left column."""
+def draw_header(img, draw, data, x, y, width):
+    """Title block at the top of the left column; the faded Faceit logo, cut by the right edge, underlines the title."""
     height = 150
-    draw.rounded_rectangle((x, y, x + width, y + height), 14, fill=PANEL)
+    panel = Image.new("RGB", (width, height), PANEL)
+    if FACEIT_LOGO.exists():
+        logo = Image.open(FACEIT_LOGO).convert("RGBA").resize((250, 250), Image.LANCZOS)
+        logo.putalpha(logo.getchannel("A").point(lambda a: int(a * 0.13)))
+        panel.paste(logo, (width - 205, -40), logo)
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), 14, fill=255)
+    img.paste(panel, (x, y), mask)
     draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=ORANGE)
     title_font = nick_font(44)
     while draw.textlength("PODSUMOWANIE TYGODNIA", font=title_font) > width - 48 and title_font.size > 28:
@@ -200,7 +208,7 @@ def render_weekly(data):
     draw = ImageDraw.Draw(img)
     draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
     left_w = LEFT_W - 56
-    y = draw_header(draw, data, 28, 28, left_w) + 16
+    y = draw_header(img, draw, data, 28, 28, left_w) + 16
     awards_bottom = draw_awards(img, draw, data["awards"], 28, y, left_w)
     if players:
         table_bottom = draw_players(img, draw, players, avatars, LEFT_W, 28, WIDE_W - LEFT_W - 28)
