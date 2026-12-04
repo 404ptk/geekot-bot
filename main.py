@@ -239,6 +239,18 @@ async def on_ready():
 channel_id = 1346496307023581274  # anty-plaster
 # Obsługa wiadomości użytkowników
 @client.event
+async def on_member_join(member: discord.Member):
+    from commands.welcome import announce_member
+    await announce_member(member, joining=True)
+
+
+@client.event
+async def on_member_remove(member: discord.Member):
+    from commands.welcome import announce_member
+    await announce_member(member, joining=False)
+
+
+@client.event
 async def on_presence_update(before: discord.Member, after: discord.Member):
     global user_stats
     if after.name == TARGET_USER_NAME:
