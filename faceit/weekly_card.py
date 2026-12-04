@@ -301,12 +301,29 @@ def render_weekly(data):
                                players))
     avatars = {p["nick"]: image for p, image in zip(players, images)}
 
-    img = Image.new("RGB", (WIDE_W, 2400), BG)
+    from faceit.level_card import glow, hex_grid, noise, particles
+
+    # the height is known only after drawing: measure first on a scratch canvas
+    scratch = Image.new("RGB", (WIDE_W, 2400), BG)
+    sd = ImageDraw.Draw(scratch)
+    left_w = LEFT_W - 56
+    y0 = draw_header(scratch, sd, data, 28, 28, left_w) + 16
+    bottom = max(draw_awards(scratch, sd, data["awards"], 28, y0, left_w),
+                 draw_players(scratch, sd, players, avatars, LEFT_W, 28, WIDE_W - LEFT_W - 28)) + 28
+
+    # same atmosphere as the empty week: glows, hex grid, sparks rising in the gaps
+    size = (WIDE_W, bottom)
+    bg = Image.new("RGBA", size, BG + (255,))
+    bg.alpha_composite(glow(size, (260, 120), 560, ORANGE, 0.22))
+    bg.alpha_composite(glow(size, (1290, bottom // 2), 760, CT_COL, 0.2))
+    hex_grid(bg, (255, 255, 255), 10)
+    particles(bg, (20, 40, WIDE_W - 20, bottom - 20), ORANGE, up=True, count=70, seed=5)
+    img = bg.convert("RGB")
     draw = ImageDraw.Draw(img)
     draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
-    left_w = LEFT_W - 56
-    y = draw_header(img, draw, data, 28, 28, left_w) + 16
-    awards_bottom = draw_awards(img, draw, data["awards"], 28, y, left_w)
-    table_bottom = draw_players(img, draw, players, avatars, LEFT_W, 28, WIDE_W - LEFT_W - 28)
-    bottom = max(awards_bottom, table_bottom) + 28
-    return to_png(img.crop((0, 0, WIDE_W, bottom)))
+    draw_header(img, draw, data, 28, 28, left_w)
+    draw_awards(img, draw, data["awards"], 28, y0, left_w)
+    draw_players(img, draw, players, avatars, LEFT_W, 28, WIDE_W - LEFT_W - 28)
+    out = img.convert("RGBA")
+    noise(out, 6)
+    return to_png(out.convert("RGB"))
