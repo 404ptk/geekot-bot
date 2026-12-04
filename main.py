@@ -246,7 +246,8 @@ channel_id = 1346496307023581274  # anty-plaster
 # Obsługa wiadomości użytkowników
 @client.event
 async def on_member_join(member: discord.Member):
-    from commands.welcome import announce_member
+    from commands.welcome import announce_member, give_join_role
+    await give_join_role(member)
     await announce_member(member, joining=True)
 
 

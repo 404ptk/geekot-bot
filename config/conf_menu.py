@@ -66,7 +66,7 @@ CONFIG_SECTIONS = (
     ConfigSection("ranking", "Ranking aktywności", "Stan i reset rankingu /ranking", RankingView, True),
     ConfigSection("counter", "Licznik członków", "Liczba członków w nazwie kanału", CounterView, True),
     ConfigSection("quotes", "Cytaty", "Styl grafiki /cytat", QuotesView),
-    ConfigSection("welcome", "Powitania", "Grafiki dla dołączających i wychodzących", WelcomeView),
+    ConfigSection("welcome", "Powitania", "Grafiki, kanał i ranga po dołączeniu", WelcomeView, True),
     ConfigSection("permissions", "Permisje", "Globalna ranga moderatora i dostęp do komend", PermissionsView, True),
 )
 

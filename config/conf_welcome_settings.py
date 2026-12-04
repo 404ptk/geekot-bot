@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 
 CONFIG_FILE = Path('txt/welcome_config.json')
-DEFAULT_CONFIG = {'join': True, 'leave': True, 'channel_id': 551503797067710506}
+# auto_role: give a role to everyone who joins; role_id None = look the role up by DEFAULT_ROLE_NAME
+DEFAULT_ROLE_NAME = 'Cipeusz'
+DEFAULT_CONFIG = {'join': True, 'leave': True, 'channel_id': 551503797067710506, 'auto_role': True, 'role_id': None}
 
 
 def load_config():

@@ -46,3 +46,25 @@ async def announce_member(member: discord.Member, joining: bool):
                            allowed_mentions=discord.AllowedMentions(users=True))
     except Exception:
         logger.exception("member card failed for %s", member)
+
+
+def join_role(guild, config=None):
+    """The role given on join (configured id, otherwise the default name), or None."""
+    config = config or welcome_config.load_config()
+    if config['role_id']:
+        return guild.get_role(config['role_id'])
+    return discord.utils.get(guild.roles, name=welcome_config.DEFAULT_ROLE_NAME)
+
+
+async def give_join_role(member: discord.Member):
+    """Called from on_member_join, independent of the join card."""
+    config = welcome_config.load_config()
+    if not config['auto_role'] or member.bot:
+        return
+    role = join_role(member.guild, config)
+    if role is None or role in member.roles:
+        return
+    try:
+        await member.add_roles(role, reason='Domyślna ranga po dołączeniu')
+    except discord.HTTPException:
+        logger.exception("could not give %s to %s", role, member)
