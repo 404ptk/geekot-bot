@@ -10,7 +10,7 @@ HIDDEN_HELP_COMMANDS = {"wspomnienie", "wspomnienia", "ytshorts"}
 
 HELP_CATEGORIES = (
     ("faceit", "🎮 Faceit", "Profile, mapy, mecze, ciekawostki, duety i porównania", {"faceit", "maps", "ciekawostki", "duety", "last", "porownaj", "discordfaceit", "scout", "scianka"}),
-    ("cs2", "🎯 CS2", "Instanty, wyzwania i ceny skrzynek", {"instant", "wyzwania", "skrzynki"}),
+    ("cs2", "🎯 CS2", "Instanty i wyzwania", {"instant", "wyzwania"}),
     ("masny", "📊 Masny", "Tabela, wymówki i spawn", {"masny", "resetmasny", "wymowki", "spawn"}),
     ("games", "🕹️ Gry i wyjazdy", "Impostor, skojarzenia, cyfry, lista gier, Minecraft i wakacje", {"impostor", "skojarzenia", "cyfry", "gry", "ile", "ilereset", "wakacje"}),
     ("community", "👥 Serwer i relacje", "Aktywność, ranking, rangi, avatary i relacje", {"aktywnosc", "ranking", "ranga", "avatar", "relacje", "zgoda", "dodajrelacje"}),
