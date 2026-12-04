@@ -407,20 +407,26 @@ def draw_match_strip(img, draw, match, x, y, width):
     mask = Image.new("L", (width, 76), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, 75), 12, fill=255)
     img.paste(strip, (x, y), mask)
-    draw.rounded_rectangle((x, y, x + 10, y + 76), 5, fill=result_color)
     name = match["map"].capitalize()
+    score = match.get("score") or "?"
+    score_x = x + 296
+    half_x = score_x + draw.textlength(score, font=font("Bold", 34)) + 14
+    date_font = fit_text(draw, match["date"], "Medium", 28, width - 640, 18) if match.get("date") else None
+    draw.rounded_rectangle((x, y, x + 10, y + 76), 5, fill=result_color)
     text(draw, (x + 35, y + 41), name, nick_font(40), (0, 0, 0), "lm")
     text(draw, (x + 32, y + 38), name, nick_font(40), TXT, "lm")
     draw_result_icon(draw, x + 266, y + 38, match["won"], result_color)
-    score_x = x + 296
-    score = match.get("score") or "?"
-    text(draw, (score_x, y + 38), score, font("Bold", 34), result_color, "lm")
+
+    def shadowed(xy, value, fnt, color, anchor):
+        # same hard drop shadow as the map name, so the texts read on the map art
+        text(draw, (xy[0] + 2, xy[1] + 2), value, fnt, (0, 0, 0), anchor)
+        text(draw, xy, value, fnt, color, anchor)
+
+    shadowed((score_x, y + 38), score, font("Bold", 34), result_color, "lm")
     if match.get("half"):
-        score_x += draw.textlength(score, font=font("Bold", 34))
-        text(draw, (score_x + 14, y + 38), f"|  ({match['half']})", font("SemiBold", 28), MUTED, "lm")
-    if match.get("date"):
-        text(draw, (x + width - 24, y + 38), match["date"],
-             fit_text(draw, match["date"], "Medium", 28, width - 640, 18), MUTED, "rm")
+        shadowed((half_x, y + 38), f"|  ({match['half']})", font("SemiBold", 28), TXT, "lm")
+    if date_font:
+        shadowed((x + width - 24, y + 38), match["date"], date_font, TXT, "rm")
     return y + 76
 
 
@@ -512,12 +518,46 @@ WIDE_W = 1920
 LEFT_W = 640
 
 
+def atmosphere(size, accent, rising=True, seed=5):
+    """Shared card background: soft accent glows, hex grid and drifting sparks (as on the weekly card)."""
+    from faceit.level_card import glow, hex_grid, particles
+
+    width, height = size
+    bg = Image.new("RGBA", size, BG + (255,))
+    bg.alpha_composite(glow(size, (LEFT_W + (width - LEFT_W) // 2, 0), 760, accent, 0.1))
+    bg.alpha_composite(glow(size, (width, height), 640, ORANGE, 0.12))
+    hex_grid(bg, (255, 255, 255), 10)
+    particles(bg, (LEFT_W + 20, 40, width - 20, height - 20), accent, up=rising, count=60, seed=seed)
+    return bg.convert("RGB")
+
+
+def finish(img, accent=None, hotspot=None):
+    """Film grain over the finished card; with an accent the glow and hex grid also show through the panels
+    of the right column, as if they were slightly translucent, plus an optional extra light at `hotspot`."""
+    from faceit.level_card import glow, hex_grid, noise
+
+    out = img.convert("RGBA")
+    if accent is not None:
+        size = out.size
+        layer = Image.new("RGBA", size, (0, 0, 0, 0))
+        layer.alpha_composite(glow(size, (LEFT_W + (size[0] - LEFT_W) // 2, size[1] // 2), 900, accent, 0.09))
+        if hotspot is not None:
+            layer.alpha_composite(glow(size, hotspot, 420, accent, 0.18))
+        hex_grid(layer, (255, 255, 255), 7)
+        layer.paste((0, 0, 0, 0), (0, 0, LEFT_W, size[1]))  # left column stays clean
+        out.alpha_composite(layer)
+    noise(out, 6)
+    return to_png(out.convert("RGB"))
+
+
 def render_card(data):
     """Horizontal (~16:10) card, which Discord previews much larger than a tall one.
 
     Returns PNG bytes; see collect_card_data in faceit/last.py for the data shape."""
     rating, sides, bars = player_metrics(data["stats"])
-    img = Image.new("RGB", (WIDE_W, 1400), BG)
+    won = data["match"].get("won")
+    accent = GREEN if won is True else RED if won is False else CT_COL
+    img = atmosphere((WIDE_W, 1400), accent, rising=won is not False)
     draw = ImageDraw.Draw(img)
     draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
 
@@ -536,4 +576,4 @@ def render_card(data):
     right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False)
 
     height = max(left_bottom, right_bottom + 28)
-    return to_png(img.crop((0, 0, WIDE_W, height)))
+    return finish(img.crop((0, 0, WIDE_W, height)), accent, (LEFT_W + 520, 66))

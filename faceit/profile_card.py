@@ -151,7 +151,10 @@ def draw_match_table(img, draw, rows, x, y, width):
 def render_profile(data):
     """Returns PNG bytes; see collect_profile_data in faceit/faceit.py for the data shape."""
     rating, sides, bars = player_metrics(data["totals"])
-    img = Image.new("RGB", (WIDE_W, 1400), BG)
+    from faceit.last_card import LEVEL_COLORS, atmosphere, finish
+
+    accent = LEVEL_COLORS.get(data["player"].get("level"), ORANGE)
+    img = atmosphere((WIDE_W, 1400), accent, seed=9)
     draw = ImageDraw.Draw(img)
     draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
 
@@ -169,4 +172,4 @@ def render_profile(data):
     right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False)
 
     height = max(left_bottom, right_bottom + 28)
-    return to_png(img.crop((0, 0, WIDE_W, height)))
+    return finish(img.crop((0, 0, WIDE_W, height)), accent)
