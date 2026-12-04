@@ -25,6 +25,7 @@ from commands import minecraft
 import faceit_utils
 from commands.member_counter import setup_member_counter
 from commands.ranga import setup_ranga_commands
+from commands.quote import setup_quote_commands
 import masny_utils
 from commands import steam as steam_module
 from commands import relations as relations_module
@@ -219,6 +220,7 @@ async def on_ready():
         ("Jobs watcher", setup_jobs_watch(client, client.tree, guild_id=GUILD_ID)),
         ("Member counter", setup_member_counter(client)),
         ("Ranga command", setup_ranga_commands(client, client.tree, guild_id=GUILD_ID)),
+        ("Quote commands", setup_quote_commands(client, client.tree, guild_id=GUILD_ID)),
     ]
 
     for step_name, step_coroutine in startup_steps:

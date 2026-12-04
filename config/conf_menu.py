@@ -13,6 +13,7 @@ from config.conf_steam import SteamView
 from config.conf_welcome import WelcomeView
 from config.conf_ranking import RankingView
 from config.conf_counter import CounterView
+from config.conf_quotes import QuotesView
 from config.conf_jobs import JobsPanel
 from config.conf_health import HealthView
 from config.conf_permissions import PermissionsView
@@ -64,6 +65,7 @@ CONFIG_SECTIONS = (
     ConfigSection("steam", "Steam", "Kanał i źródła aktualizacji CS2", SteamView),
     ConfigSection("ranking", "Ranking aktywności", "Stan i reset rankingu /ranking", RankingView, True),
     ConfigSection("counter", "Licznik członków", "Liczba członków w nazwie kanału", CounterView, True),
+    ConfigSection("quotes", "Cytaty", "Styl grafiki /cytat", QuotesView),
     ConfigSection("welcome", "Powitania", "Grafiki dla dołączających i wychodzących", WelcomeView),
     ConfigSection("permissions", "Permisje", "Globalna ranga moderatora i dostęp do komend", PermissionsView, True),
 )
