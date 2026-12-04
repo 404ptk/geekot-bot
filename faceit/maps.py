@@ -3,12 +3,14 @@ import asyncio
 import io
 import logging
 import math
+from datetime import datetime
 from urllib.parse import quote
 
 import discord
 import requests
 from discord import app_commands
 
+from faceit import card_cache
 from faceit.maps_card import render_maps
 
 logger = logging.getLogger(__name__)
@@ -133,13 +135,20 @@ def mark_best_and_worst(maps, min_matches=10):
         min(eligible, key=lambda m: (m["winrate"], -m["matches"]))["badge"] = "worst"
 
 
-def collect_maps_data(nickname, last=None):
-    """Blocking: player and map stats; lifetime by default, or only from the last `last` matches."""
+def fetch_player(nickname):
     import faceit_utils as fu
 
     player = fu.get_faceit_player_data(nickname)
     if not player:
         raise MapsError(f"Nie znaleziono gracza o nicku **{nickname}** na Faceit.")
+    return player
+
+
+def collect_maps_data(nickname, last=None, player=None):
+    """Blocking: player and map stats; lifetime by default, or only from the last `last` matches."""
+    import faceit_utils as fu
+
+    player = player or fetch_player(nickname)
     try:
         response = requests.get(f"https://open.faceit.com/data/v4/players/{player['player_id']}/stats/cs2",
                                 headers={"Authorization": f"Bearer {fu.FACEIT_API_KEY}"}, timeout=15)
@@ -175,8 +184,18 @@ def collect_maps_data(nickname, last=None):
 
 
 def build_maps(nickname, last=None):
-    data = collect_maps_data(nickname, last)
-    return render_maps(data), data["player"]["nickname"]
+    """PNG of the map card; reused from the disk cache until a new match, ELO change or a new day."""
+    import faceit_utils as fu
+
+    player = fetch_player(nickname)
+    latest = (fu.get_faceit_player_matches(player["player_id"], limit=1) or [{}])[0].get("stats", {}).get("Match Id")
+    elo = player.get("games", {}).get("cs2", {}).get("faceit_elo")
+    key = f"maps:{player['player_id']}:{latest}:{elo}:{last}:{datetime.now():%Y-%m-%d}"
+    png = card_cache.get(key)
+    if png is None:
+        png = render_maps(collect_maps_data(nickname, last, player))
+        card_cache.put(key, png)
+    return png, player["nickname"]
 
 
 def register_maps_command(tree, guild, faceit_nick_autocomplete):

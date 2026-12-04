@@ -3,11 +3,13 @@ import asyncio
 import io
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from urllib.parse import quote
 
 import discord
 from discord import app_commands
 
+from faceit import card_cache
 from faceit.compare_card import render_compare
 from faceit.faceit import HISTORY, ProfileError, collect_profile_data, fetch_player
 
@@ -35,13 +37,17 @@ def shared_matches(history_a, history_b):
     return together, against
 
 
-def collect_compare_data(nick_a, nick_b):
+def fetch_both(nick_a, nick_b):
+    """Blocking: both players and their last matches (the cheap part, also used for the cache key)."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return list(pool.map(fetch_player, (nick_a, nick_b)))
+
+
+def collect_compare_data(nick_a, nick_b, fetched=None):
     """Blocking: both profiles (in parallel) plus their shared matches."""
     import faceit_utils as fu
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        fetched = list(pool.map(fetch_player, (nick_a, nick_b)))
-    (data_a, matches_a), (data_b, matches_b) = fetched
+    (data_a, matches_a), (data_b, matches_b) = fetched or fetch_both(nick_a, nick_b)
     if data_a["player_id"] == data_b["player_id"]:
         raise ProfileError("Nie możesz porównać tej samej osoby.")
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -57,8 +63,21 @@ def collect_compare_data(nick_a, nick_b):
 
 
 def build_compare(nick_a, nick_b):
-    data = collect_compare_data(nick_a, nick_b)
-    return render_compare(data), data["a"]["player"]["nickname"], data["b"]["player"]["nickname"]
+    """PNG of the comparison; reused from the disk cache until either player plays, changes ELO or a new day."""
+    fetched = fetch_both(nick_a, nick_b)
+    (data_a, matches_a), (data_b, matches_b) = fetched
+    if data_a["player_id"] == data_b["player_id"]:
+        raise ProfileError("Nie możesz porównać tej samej osoby.")
+    parts = []
+    for data, matches in fetched:
+        elo = data.get("games", {}).get("cs2", {}).get("faceit_elo")
+        parts.append(f"{data['player_id']}:{matches[0].get('stats', {}).get('Match Id')}:{elo}")
+    key = f"compare:{'|'.join(parts)}:{datetime.now():%Y-%m-%d}"
+    png = card_cache.get(key)
+    if png is None:
+        png = render_compare(collect_compare_data(nick_a, nick_b, fetched))
+        card_cache.put(key, png)
+    return png, data_a["nickname"], data_b["nickname"]
 
 
 def register_porownaj_command(tree, guild, faceit_nick_autocomplete):
