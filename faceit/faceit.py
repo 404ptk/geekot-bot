@@ -3,12 +3,14 @@ import asyncio
 import io
 import logging
 import time
+from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import discord
 from discord import app_commands
 
+from faceit import card_cache
 from faceit.last_card import player_metrics
 from faceit.profile_card import render_profile
 from faceit.rankings import get_player_ranking
@@ -69,13 +71,25 @@ def _player_details(fu, match_id, nickname):
     return None
 
 
-def collect_profile_data(nickname):
-    """Blocking: gathers everything the profile card needs from the Faceit API."""
+def fetch_player(nickname):
+    """Blocking: the player and their last HISTORY matches (the cheap part, also used for the cache key)."""
     import faceit_utils as fu
 
     player_data = fu.get_faceit_player_data(nickname)
     if not player_data:
         raise ProfileError(f"Nie znaleziono gracza o nicku **{nickname}** na Faceit.")
+    matches = fu.get_faceit_player_matches(player_data["player_id"], limit=HISTORY)
+    if not matches:
+        raise ProfileError(f"Nie udało się pobrać meczów gracza **{player_data['nickname']}**.")
+    return player_data, matches
+
+
+def collect_profile_data(nickname, player_data=None, matches=None):
+    """Blocking: gathers everything the profile card needs from the Faceit API."""
+    import faceit_utils as fu
+
+    if player_data is None or matches is None:
+        player_data, matches = fetch_player(nickname)
     nick = player_data["nickname"]
     player_id = player_data["player_id"]
     cs2 = player_data.get("games", {}).get("cs2", {})
@@ -83,9 +97,6 @@ def collect_profile_data(nickname):
     region = cs2.get("region", "")
     country = str(player_data.get("country") or "").upper()
 
-    matches = fu.get_faceit_player_matches(player_id, limit=HISTORY)
-    if not matches:
-        raise ProfileError(f"Nie udało się pobrać meczów gracza **{nick}**.")
     stats_list = [m.get("stats", {}) for m in matches]
 
     with ThreadPoolExecutor(max_workers=5) as pool:
@@ -172,8 +183,17 @@ def collect_profile_data(nickname):
 
 
 def build_profile(nickname):
-    data = collect_profile_data(nickname)
-    return render_profile(data), data["player"]["nickname"]
+    """PNG of the profile card; reused from the disk cache until a new match, ELO change or a new day."""
+    player_data, matches = fetch_player(nickname)
+    nick = player_data["nickname"]
+    elo = player_data.get("games", {}).get("cs2", {}).get("faceit_elo")
+    latest = matches[0].get("stats", {}).get("Match Id")
+    key = f"profile:{player_data['player_id']}:{latest}:{elo}:{datetime.now():%Y-%m-%d}"
+    png = card_cache.get(key)
+    if png is None:
+        png = render_profile(collect_profile_data(nick, player_data, matches))
+        card_cache.put(key, png)
+    return png, nick
 
 
 def register_faceit_command(tree, guild, faceit_nick_autocomplete):
@@ -198,6 +218,6 @@ def register_faceit_command(tree, guild, faceit_nick_autocomplete):
                 title="❌ Błąd", description="Nie udało się wygenerować grafiki.", color=discord.Color.red()))
             return
         view = discord.ui.View()
-        view.add_item(discord.ui.Button(label="Profil", emoji="🔗",
-                                        url=f"https://www.faceit.com/pl/players/{nickname}"))
+        view.add_item(discord.ui.Button(label="Profil", emoji="👤",
+                                        url=f"https://www.faceit.com/pl/players/{quote(nickname, safe='')}"))
         await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="faceit.png"), view=view)

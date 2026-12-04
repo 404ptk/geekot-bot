@@ -201,9 +201,11 @@ def get_faceit_match_roster(match_id):
                 "level": level,
                 "country": "",
             }
-    # Fetch ELO and country for all players (same /players?nickname request)
-    for nick in roster:
-        p_data = get_faceit_player_data(nick)
+    # Fetch ELO and country for all players (same /players?nickname request), in parallel
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        players = dict(zip(roster, pool.map(get_faceit_player_data, roster)))
+    for nick, p_data in players.items():
         if p_data:
             elo = p_data.get('games', {}).get('cs2', {}).get('faceit_elo', '')
             roster[nick]["elo"] = str(elo)

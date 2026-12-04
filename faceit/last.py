@@ -2,6 +2,7 @@
 import asyncio
 import io
 import logging
+from urllib.parse import quote
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,7 @@ import requests
 from discord import app_commands
 
 from config.conf_faceit_live_settings import load_config
+from faceit import card_cache
 from faceit.last_card import render_card
 
 logger = logging.getLogger(__name__)
@@ -55,20 +57,28 @@ def _float(value, default=0.0):
         return default
 
 
-def collect_card_data(nickname):
-    """Blocking: gathers everything the card needs from the Faceit API."""
+def fetch_player(nickname):
+    """Blocking: the player and their latest matches (the cheap part, also used for the cache key)."""
     import faceit_utils as fu
 
     player_data = fu.get_faceit_player_data(nickname)
     if not player_data:
         raise CardError(f"Nie znaleziono gracza o nicku **{nickname}** na Faceit.")
+    matches = fu.get_faceit_player_matches(player_data["player_id"])
+    if not matches:
+        raise CardError(f"Nie udało się pobrać meczów gracza **{player_data['nickname']}**.")
+    return player_data, matches
+
+
+def collect_card_data(nickname, player_data=None, matches=None):
+    """Blocking: gathers everything the card needs from the Faceit API."""
+    import faceit_utils as fu
+
+    if player_data is None or matches is None:
+        player_data, matches = fetch_player(nickname)
     nick = player_data["nickname"]
     cs2 = player_data.get("games", {}).get("cs2", {})
     elo = cs2.get("faceit_elo", 0)
-
-    matches = fu.get_faceit_player_matches(player_data["player_id"])
-    if not matches:
-        raise CardError(f"Nie udało się pobrać meczów gracza **{nick}**.")
     last_stats = matches[0].get("stats", {})
     match_id = last_stats.get("Match Id")
     details = fu.get_faceit_match_details(match_id) if match_id else None
@@ -170,8 +180,19 @@ def collect_card_data(nickname):
 
 
 def build_card(nickname):
-    card, match_id = collect_card_data(nickname)
-    return render_card(card), match_id
+    """PNG of the last-match card; reused from the disk cache until a new match, ELO change or a new day
+    (the day matters because the card says how many days ago the match was)."""
+    player_data, matches = fetch_player(nickname)
+    nick = player_data["nickname"]
+    elo = player_data.get("games", {}).get("cs2", {}).get("faceit_elo")
+    match_id = matches[0].get("stats", {}).get("Match Id")
+    key = f"last:{player_data['player_id']}:{match_id}:{elo}:{datetime.now():%Y-%m-%d}"
+    png = card_cache.get(key)
+    if png is None:
+        card, match_id = collect_card_data(nick, player_data, matches)
+        png = render_card(card)
+        card_cache.put(key, png)
+    return png, match_id, nick
 
 
 def register_last_command(tree, guild, faceit_nick_autocomplete):
@@ -181,7 +202,7 @@ def register_last_command(tree, guild, faceit_nick_autocomplete):
     async def last(interaction: discord.Interaction, nick: str):
         await interaction.response.defer()
         try:
-            png, match_id = await asyncio.to_thread(build_card, nick)
+            png, match_id, nickname = await asyncio.to_thread(build_card, nick)
         except CardError as error:
             await interaction.followup.send(embed=discord.Embed(
                 title="❌ Błąd", description=str(error), color=discord.Color.red()))
@@ -194,4 +215,6 @@ def register_last_command(tree, guild, faceit_nick_autocomplete):
         view = discord.ui.View()
         view.add_item(discord.ui.Button(label="Lobby", emoji="🔗",
                                         url=f"https://www.faceit.com/en/cs2/room/{match_id}/scoreboard"))
+        view.add_item(discord.ui.Button(label="Profil", emoji="👤",
+                                        url=f"https://www.faceit.com/pl/players/{quote(nickname, safe='')}"))
         await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="last.png"), view=view)

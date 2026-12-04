@@ -393,7 +393,7 @@ def draw_chips(draw, extra, x, y, width, title=True):
 
 def to_png(img):
     buffer = io.BytesIO()
-    img.save(buffer, "PNG", optimize=True)
+    img.save(buffer, "PNG")  # optimize=True costs ~0.4 s for a 2% smaller file
     return buffer.getvalue()
 
 
