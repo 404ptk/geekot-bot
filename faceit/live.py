@@ -618,7 +618,20 @@ async def refresh_faceit_live_image_message():
             return
 
         try:
-            buffer = await asyncio.to_thread(build_faceit_live_image)
+            player_stats = await asyncio.to_thread(collect_discordfaceit_player_stats)
+        except Exception as exc:
+            health_failure(exc)
+            print(f"Faceit live image: błąd pobierania danych: {exc}")
+            return
+
+        try:
+            from faceit.level_alerts import announce_level_changes
+            await announce_level_changes(CLIENT_REF, player_stats)
+        except Exception as exc:
+            print(f"Faceit level alerts: {exc}")
+
+        try:
+            buffer = await asyncio.to_thread(build_faceit_live_image, player_stats)
         except Exception as exc:
             health_failure(exc)
             print(f"Faceit live image: błąd generowania grafiki: {exc}")

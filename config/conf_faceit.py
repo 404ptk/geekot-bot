@@ -4,6 +4,7 @@ import discord
 from config.conf_panel import ConfigView, PanelContent
 from config import conf_faceit_live_settings as live_config
 from config.conf_faceit_weekly import FaceitWeeklyView
+from config.conf_faceit_levels import FaceitLevelsView
 
 
 class FaceitSectionSelect(discord.ui.Select):
@@ -159,6 +160,7 @@ class RemovePlayerView(ConfigView):
 FACEIT_SECTIONS = (
     ('live', 'LIVE', 'Śledzeni gracze i kanał wiadomości', FaceitLiveView),
     ('weekly', 'Tygodniówka', 'Częstotliwość i kanał wysyłki podsumowań', FaceitWeeklyView),
+    ('levels', 'Zmiany levelu', 'Grafiki po wbiciu lub stracie levelu', FaceitLevelsView),
 )
 
 

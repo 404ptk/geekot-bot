@@ -1,10 +1,10 @@
-"""Level-up / level-down announcement card: a CS-styled, futuristic image (several styles to choose from)."""
+"""Level-up / level-down announcement card: a CS-styled, futuristic HUD image."""
 import math
 import random
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from faceit.last_card import ROOT, fetch_image, level_icon, to_png
+from faceit.last_card import ROOT, fetch_image, to_png
 
 W, H = 1600, 640
 ROBOTO = ROOT / "images/font/roboto"
@@ -24,10 +24,6 @@ def rf(name, size):
         folder = INTER if name.startswith("Inter") else ROBOTO
         _fonts[key] = ImageFont.truetype(str(folder / f"{name}.ttf"), size)
     return _fonts[key]
-
-
-def mix(a, b, t):
-    return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
 
 
 def glow(size, center, radius, color, strength=1.0):
@@ -81,18 +77,6 @@ def corner_brackets(d, box, color, length=46, width=4):
         d.line((x, y, x, y + dy * length), fill=color, width=width)
 
 
-def chevrons(d, cx, cy, count, color, up=True, size=46, gap=26, width=12):
-    """Stacked CS-rank style chevrons."""
-    sign = -1 if up else 1
-    for i in range(count):
-        y = cy + sign * i * gap
-        a = (cx - size, y - sign * size * 0.45)
-        b = (cx, y)
-        c = (cx + size, y - sign * size * 0.45)
-        alpha = int(255 * (1 - i / (count + 0.5)))
-        d.line((a, b, c), fill=color + (alpha,), width=width, joint="curve")
-
-
 def hazard_stripes(img, box, color, alpha=60, step=28):
     x0, y0, x1, y1 = box
     over = Image.new("RGBA", img.size, (0, 0, 0, 0))
@@ -126,15 +110,6 @@ def glow_text(img, xy, value, fnt, color, anchor="la", blur=14, strength=2):
     for _ in range(strength):
         img.alpha_composite(halo)
     img.alpha_composite(layer)
-
-
-def big_level(level, size, color):
-    """Level badge enlarged with a coloured halo."""
-    icon = level_icon(level, size)
-    out = Image.new("RGBA", (size + 120, size + 120), (0, 0, 0, 0))
-    if icon is not None:
-        out.alpha_composite(icon, (60, 60))
-    return out
 
 
 def _avatar(data, size, ring):
@@ -302,125 +277,6 @@ def style_hud(data):
     return img
 
 
-# ---------------------------------------------------------------------------------- style B: rank reveal
-def style_reveal(data):
-    up = data["new_level"] > data["old_level"]
-    accent = UP if up else DOWN
-    lvl_col = LEVEL_COLORS.get(data["new_level"], accent)
-    img = Image.new("RGBA", (W, H), (8, 9, 14, 255))
-    cx, cy = W // 2, H // 2 - 20
-    # light rays from the badge
-    rays = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    rd = ImageDraw.Draw(rays)
-    for k in range(36):
-        a = math.radians(k * 10 + 5)
-        b = math.radians(k * 10 + 9)
-        rd.polygon([(cx, cy), (cx + 1400 * math.cos(a), cy + 1400 * math.sin(a)),
-                    (cx + 1400 * math.cos(b), cy + 1400 * math.sin(b))], fill=lvl_col + (26 if up else 14,))
-    img.alpha_composite(rays.filter(ImageFilter.GaussianBlur(3)))
-    img.alpha_composite(glow((W, H), (cx, cy), 460, lvl_col, 0.6 if up else 0.35))
-    if not up:  # red vignette + cracked feel
-        img.alpha_composite(glow((W, H), (0, 0), 600, DOWN, 0.3))
-        img.alpha_composite(glow((W, H), (W, H), 600, DOWN, 0.3))
-    d = ImageDraw.Draw(img, "RGBA")
-    # stacked rank chevrons on both sides of the badge
-    for side in (-1, 1):
-        x = cx + side * 300
-        for i in range(3):
-            y = cy + (40 - i * 40 if up else -40 + i * 40)
-            col = accent + (110 + 70 * i,)
-            if up:
-                d.line((x - 46, y + 22, x, y - 10, x + 46, y + 22), fill=col, width=14, joint="curve")
-            else:
-                d.line((x - 46, y - 22, x, y + 10, x + 46, y - 22), fill=col, width=14, joint="curve")
-    big = big_level(data["new_level"], 280, lvl_col)
-    img.alpha_composite(big, (cx - big.width // 2, cy - big.height // 2))
-    d = ImageDraw.Draw(img, "RGBA")
-    title = "AWANS" if up else "SPADEK"
-    glow_text(img, (cx, 70), title, rf("Roboto-BlackItalic", 76), accent, anchor="mm", blur=16)
-    d = ImageDraw.Draw(img, "RGBA")
-    d.text((cx, 128), f"POZIOM {data['old_level']}  →  POZIOM {data['new_level']}", font=rf("Inter-Bold", 26),
-           fill=(190, 196, 206, 255), anchor="mm")
-    # name plate
-    plate_y = H - 120
-    d.polygon([(cx - 420, plate_y), (cx + 420, plate_y), (cx + 380, plate_y + 86), (cx - 380, plate_y + 86)],
-              fill=(14, 16, 22, 235), outline=accent + (255,))
-    av = _avatar(data, 64, accent + (255,))
-    nick_f = rf("Roboto-BlackItalic", 50)
-    nick_w = d.textlength(data["nickname"], font=nick_f)
-    start = cx - (nick_w + 84) / 2
-    img.alpha_composite(av, (int(start), plate_y + 8))
-    d.text((start + 92, plate_y + 43), data["nickname"], font=nick_f, fill=(240, 242, 246, 255), anchor="lm")
-    diff = data["new_elo"] - data["old_elo"]
-    d.text((cx - 370, plate_y - 18), f"{data['new_elo']} ELO", font=rf("Inter-Bold", 26), fill=(220, 224, 232, 255),
-           anchor="ls")
-    d.text((cx + 370, plate_y - 18), f"{diff:+d}", font=rf("Inter-Bold", 26), fill=accent + (255,), anchor="rs")
-    scanlines(img, 16)
-    noise(img, 9)
-    return img
-
-
-# --------------------------------------------------------------------------------- style C: tactical / radar
-def style_tactical(data):
-    up = data["new_level"] > data["old_level"]
-    accent = UP if up else DOWN
-    lvl_col = LEVEL_COLORS.get(data["new_level"], accent)
-    img = Image.new("RGBA", (W, H), (11, 14, 12, 255) if up else (16, 10, 11, 255))
-    d = ImageDraw.Draw(img, "RGBA")
-    # tactical map grid with coordinates
-    for x in range(0, W, 80):
-        d.line((x, 0, x, H), fill=(255, 255, 255, 10))
-    for y in range(0, H, 80):
-        d.line((0, y, W, y), fill=(255, 255, 255, 10))
-    for i, x in enumerate(range(40, W, 160)):
-        d.text((x, 14), "ABCDEFGHIJ"[i % 10], font=rf("Inter-Medium", 14), fill=(255, 255, 255, 50))
-    # radar around the badge
-    rx, ry = 1180, H // 2
-    for r in (90, 160, 230, 300):
-        d.ellipse((rx - r, ry - r, rx + r, ry + r), outline=accent + (45,), width=2)
-    d.line((rx - 320, ry, rx + 320, ry), fill=accent + (40,), width=2)
-    d.line((rx, ry - 320, rx, ry + 320), fill=accent + (40,), width=2)
-    sweep = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(sweep)
-    for k in range(40):
-        sd.pieslice((rx - 300, ry - 300, rx + 300, ry + 300), -90 + k, -89 + k, fill=accent + (int(3 + k * 2.2),))
-    img.alpha_composite(sweep)
-    img.alpha_composite(glow((W, H), (rx, ry), 330, lvl_col, 0.55))
-    big = big_level(data["new_level"], 250, lvl_col)
-    img.alpha_composite(big, (rx - big.width // 2, ry - big.height // 2))
-    d = ImageDraw.Draw(img, "RGBA")
-    # bomb-site style tag
-    d.rectangle((60, 60, 60 + 14, 200), fill=accent + (255,))
-    d.text((96, 54), "FACEIT  /  CS2  /  " + ("AWANS" if up else "SPADEK"), font=rf("Inter-SemiBold", 22),
-           fill=(165, 172, 180, 255))
-    lvl_f = rf("Roboto-BlackItalic", 110)
-    glow_text(img, (92, 84), "LVL", lvl_f, lvl_col, blur=16)
-    d = ImageDraw.Draw(img, "RGBA")
-    tx = 92 + d.textlength("LVL", font=lvl_f) + 30
-    tri = [(tx, 176), (tx + 60, 176), (tx + 30, 120)] if up else [(tx, 124), (tx + 60, 124), (tx + 30, 180)]
-    d.polygon(tri, fill=accent + (255,))
-    glow_text(img, (tx + 84, 84), str(data["new_level"]), lvl_f, lvl_col, blur=16)
-    d = ImageDraw.Draw(img, "RGBA")
-    av = _avatar(data, 120, accent + (255,))
-    img.alpha_composite(av, (62, 300))
-    d.text((210, 330), data["nickname"], font=rf("Roboto-BlackItalic", 58), fill=(240, 242, 246, 255))
-    d.text((212, 404), f"poprzednio: poziom {data['old_level']}", font=rf("Inter-Medium", 24),
-           fill=(160, 166, 176, 255))
-    # elo readout like a HUD money counter
-    diff = data["new_elo"] - data["old_elo"]
-    d.rounded_rectangle((60, 470, 640, 560), 10, fill=(0, 0, 0, 120), outline=accent + (120,), width=2)
-    d.text((86, 515), f"{data['new_elo']}", font=rf("Roboto-BlackItalic", 58), fill=(240, 242, 246, 255), anchor="lm")
-    d.text((86 + d.textlength(f"{data['new_elo']}", font=rf("Roboto-BlackItalic", 58)) + 14, 525), "ELO",
-           font=rf("Inter-Bold", 26), fill=(160, 166, 176, 255), anchor="lm")
-    d.text((614, 515), f"{diff:+d}", font=rf("Roboto-BlackItalic", 52), fill=accent + (255,), anchor="rm")
-    hazard_stripes(img, (0, H - 18, W, H), accent, 90, step=36)
-    noise(img, 8)
-    return img
-
-
-STYLES = {"hud": style_hud, "reveal": style_reveal, "tactical": style_tactical}
-
-
-def render_level_card(data, style="hud"):
+def render_level_card(data):
     """data: nickname, avatar, old_level, new_level, old_elo, new_elo. Returns PNG bytes."""
-    return to_png(STYLES[style](data).convert("RGB"))
+    return to_png(style_hud(data).convert("RGB"))
