@@ -25,12 +25,14 @@ def draw_profile_panel(img, draw, player, x, y, size):
     nick_size = 60
     while nick_size > 28 and draw.textlength(nick, font=nick_font(nick_size)) > width - 48:
         nick_size -= 2
-    nick_y = y + height - 104
+    # without rankings (/maps, /duety, /ciekawostki) the nick and ELO sit at the bottom, exactly like in /last
+    ranked = bool(player.get("rank_country") or player.get("rank_region"))
+    nick_y = y + height - (104 if ranked else 64)
     text(draw, (x + 27, nick_y + 3), nick, nick_font(nick_size), (0, 0, 0), "ls")
     text(draw, (x + 24, nick_y), nick, nick_font(nick_size), TXT, "ls")
 
     # flag + ELO + today's change
-    row_y = y + height - 70
+    row_y = y + height - (70 if ranked else 30)
     row_x = x + 26
     flag = get_flag(player.get("country"))
     if flag is not None:
@@ -38,10 +40,11 @@ def draw_profile_panel(img, draw, player, x, y, size):
         paste(img, flag, (row_x, row_y - flag.height // 2))
         row_x += 48
     elo_text = f"{player['elo']} ELO"
-    text(draw, (row_x, row_y), elo_text, font("Bold", 30), TXT, "lm")
+    elo_font = font("Bold", 30) if ranked else font("SemiBold", 24)
+    text(draw, (row_x, row_y), elo_text, elo_font, TXT if ranked else MUTED, "lm")
     change = player.get("elo_today")
     if change:
-        row_x += draw.textlength(elo_text, font=font("Bold", 30)) + 12
+        row_x += draw.textlength(elo_text, font=elo_font) + 12
         text(draw, (row_x, row_y), f"{change:+d} dziś", font("SemiBold", 22), GREEN if change > 0 else RED, "lm")
 
     # rankings: "#position" followed by the country / region flag (text code if there is no flag)

@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 HIDDEN_HELP_COMMANDS = {"wspomnienie", "wspomnienia", "ytshorts"}
 
 HELP_CATEGORIES = (
-    ("faceit", "🎮 Faceit", "Profile, mapy, mecze, analiza i porównania", {"faceit", "maps", "analiza", "last", "porownaj", "discordfaceit", "scout", "scianka"}),
+    ("faceit", "🎮 Faceit", "Profile, mapy, mecze, ciekawostki, duety i porównania", {"faceit", "maps", "ciekawostki", "duety", "last", "porownaj", "discordfaceit", "scout", "scianka"}),
     ("cs2", "🎯 CS2", "Instanty, wyzwania i ceny skrzynek", {"instant", "wyzwania", "skrzynki"}),
     ("masny", "📊 Masny", "Tabela, wymówki i spawn", {"masny", "resetmasny", "wymowki", "spawn"}),
     ("games", "🕹️ Gry i wyjazdy", "Impostor, skojarzenia, cyfry, lista gier, Minecraft i wakacje", {"impostor", "skojarzenia", "cyfry", "gry", "ile", "ilereset", "wakacje"}),

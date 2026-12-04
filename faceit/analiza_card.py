@@ -1,4 +1,4 @@
-"""Renders the /analiza card: six fact tiles about the player, in the /faceit style."""
+"""Renders the /ciekawostki card: six fact tiles about the player, in the /faceit style."""
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (

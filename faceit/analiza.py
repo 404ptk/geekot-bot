@@ -1,4 +1,4 @@
-"""/analiza: one image card per player with the most interesting facts from their CS2 history."""
+"""/ciekawostki: one image card per player with the most interesting facts from their CS2 history."""
 import asyncio
 import io
 import logging
@@ -334,10 +334,10 @@ def build_analysis(nickname):
 
 
 def register_analysis_command(tree, guild, faceit_nick_autocomplete):
-    @tree.command(name="analiza", description="Ciekawostki z historii CS2 gracza Faceit", guild=guild)
+    @tree.command(name="ciekawostki", description="Ciekawostki z historii CS2 gracza Faceit", guild=guild)
     @app_commands.describe(nick="Nick gracza Faceit")
     @app_commands.autocomplete(nick=faceit_nick_autocomplete)
-    async def analiza(interaction: discord.Interaction, nick: str):
+    async def ciekawostki(interaction: discord.Interaction, nick: str):
         await interaction.response.defer()
         try:
             png, nickname = await asyncio.to_thread(build_analysis, nick)
@@ -353,4 +353,4 @@ def register_analysis_command(tree, guild, faceit_nick_autocomplete):
         view = discord.ui.View()
         view.add_item(discord.ui.Button(label="Profil", emoji="👤",
                                         url=f"https://www.faceit.com/pl/players/{quote(nickname, safe='')}"))
-        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="analiza.png"), view=view)
+        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="ciekawostki.png"), view=view)
