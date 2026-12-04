@@ -107,6 +107,10 @@ def collect_profile_data(nickname, player_data=None, matches=None):
                         if region and len(country) == 2 and country.isalpha() else None)
         rank_region = rank_region.result() if rank_region else None
         rank_country = rank_country.result() if rank_country else None
+    # a lookup can fail under load (timeout / rate limit): retry the missing ones once, one by one
+    for i, stats in enumerate(stats_list):
+        if details[i] is None and stats.get("Match Id"):
+            details[i] = _player_details(fu, stats["Match Id"], nick)
 
     elo_today = None
     daily = fu.load_daily_stats()
@@ -179,6 +183,7 @@ def collect_profile_data(nickname, player_data=None, matches=None):
         "summary": {"games": games, "results": results},
         "matches": rows,
         "extra": extra_chips,
+        "counts": {"clutch": clutch, "flash": flash, "utility": utility, "mvps": mvps},
     }
 
 

@@ -1,0 +1,99 @@
+"""/porownaj: two Faceit players side by side as an image card (replaces the old /compare embed)."""
+import asyncio
+import io
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
+
+import discord
+from discord import app_commands
+
+from faceit.compare_card import render_compare
+from faceit.faceit import HISTORY, ProfileError, collect_profile_data, fetch_player
+
+logger = logging.getLogger(__name__)
+SHARED_HISTORY = 100  # matches scanned for games the two played together / against each other
+
+
+def shared_matches(history_a, history_b):
+    """Matches both players were in: same result means the same team, a different one means opponents."""
+    results_b = {m.get("stats", {}).get("Match Id"): m.get("stats", {}).get("Result") for m in history_b}
+    together = {"games": 0, "wins": 0}
+    against = {"games": 0, "a_wins": 0}
+    for match in history_a:
+        stats = match.get("stats", {})
+        match_id, result = stats.get("Match Id"), stats.get("Result")
+        other = results_b.get(match_id)
+        if not match_id or result not in ("0", "1") or other not in ("0", "1"):
+            continue
+        if result == other:
+            together["games"] += 1
+            together["wins"] += result == "1"
+        else:
+            against["games"] += 1
+            against["a_wins"] += result == "1"
+    return together, against
+
+
+def collect_compare_data(nick_a, nick_b):
+    """Blocking: both profiles (in parallel) plus their shared matches."""
+    import faceit_utils as fu
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fetched = list(pool.map(fetch_player, (nick_a, nick_b)))
+    (data_a, matches_a), (data_b, matches_b) = fetched
+    if data_a["player_id"] == data_b["player_id"]:
+        raise ProfileError("Nie możesz porównać tej samej osoby.")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        profiles = pool.map(lambda args: collect_profile_data(*args),
+                            ((data_a["nickname"], data_a, matches_a), (data_b["nickname"], data_b, matches_b)))
+        histories = pool.map(lambda pid: fu.get_faceit_player_matches(pid, limit=SHARED_HISTORY) or [],
+                             (data_a["player_id"], data_b["player_id"]))
+        profile_a, profile_b = profiles
+        history_a, history_b = histories
+    together, against = shared_matches(history_a, history_b)
+    return {"a": profile_a, "b": profile_b, "together": together, "against": against,
+            "history": HISTORY, "shared_history": SHARED_HISTORY}
+
+
+def build_compare(nick_a, nick_b):
+    data = collect_compare_data(nick_a, nick_b)
+    return render_compare(data), data["a"]["player"]["nickname"], data["b"]["player"]["nickname"]
+
+
+def register_porownaj_command(tree, guild, faceit_nick_autocomplete):
+    async def nick1_autocomplete(interaction: discord.Interaction, current: str):
+        other = getattr(getattr(interaction, "namespace", None), "nick2", None)
+        return [c for c in await faceit_nick_autocomplete(interaction, current) if c.value != other]
+
+    async def nick2_autocomplete(interaction: discord.Interaction, current: str):
+        other = getattr(getattr(interaction, "namespace", None), "nick1", None)
+        return [c for c in await faceit_nick_autocomplete(interaction, current) if c.value != other]
+
+    @tree.command(name="porownaj", description="Porównuje dwóch graczy Faceit (ostatnie 20 meczów i wspólne gry)",
+                  guild=guild)
+    @app_commands.describe(nick1="Pierwszy gracz", nick2="Drugi gracz")
+    @app_commands.autocomplete(nick1=nick1_autocomplete, nick2=nick2_autocomplete)
+    async def porownaj(interaction: discord.Interaction, nick1: str, nick2: str):
+        if nick1.strip().lower() == nick2.strip().lower():
+            await interaction.response.send_message(embed=discord.Embed(
+                title="❌ Błąd", description="Nie możesz porównać tej samej osoby.", color=discord.Color.red()),
+                ephemeral=True)
+            return
+        await interaction.response.defer()
+        try:
+            png, name_a, name_b = await asyncio.to_thread(build_compare, nick1, nick2)
+        except ProfileError as error:
+            await interaction.followup.send(embed=discord.Embed(
+                title="❌ Błąd", description=str(error), color=discord.Color.red()))
+            return
+        except Exception:
+            logger.exception("porownaj failed for %s vs %s", nick1, nick2)
+            await interaction.followup.send(embed=discord.Embed(
+                title="❌ Błąd", description="Nie udało się wygenerować grafiki.", color=discord.Color.red()))
+            return
+        view = discord.ui.View()
+        for name in (name_a, name_b):
+            view.add_item(discord.ui.Button(label=name, emoji="👤",
+                                            url=f"https://www.faceit.com/pl/players/{quote(name, safe='')}"))
+        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="porownaj.png"), view=view)

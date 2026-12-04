@@ -308,9 +308,9 @@ async def setup_faceit_commands(client: discord.Client, tree: app_commands.Comma
         guild=guild,
     )
 
-    from faceit.compare import register_compare_command
+    from faceit.porownaj import register_porownaj_command
 
-    register_compare_command(
+    register_porownaj_command(
         tree=tree,
         guild=guild,
         faceit_nick_autocomplete=faceit_nick_autocomplete,
