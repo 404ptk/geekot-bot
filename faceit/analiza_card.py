@@ -36,8 +36,10 @@ def draw_fact(img, draw, item, x, y, width):
 
     draw.ellipse((x + 26, y + 24, x + 86, y + 84), fill=mix(PANEL, color, 0.25))
     paste(img, draw_icon(item["icon"], 34, color), (x + 39, y + 37))
-    text(draw, (x + 104, y + 54), item["title"], fit(draw, item["title"], lambda s: font("Bold", s), 22,
-                                                        width - 130, 16), color, "lm")
+    # bigger, extra heavy title (Inter Bold + a thin stroke in the same colour)
+    title_font = fit(draw, item["title"], lambda s: font("Bold", s), 29, width - 140, 18)
+    draw.text((x + 104, y + 54), item["title"], font=title_font, fill=color, anchor="lm",
+              stroke_width=1, stroke_fill=color)
     value_font = fit(draw, item["value"], nick_font, 56, width - 56, 28)
     text(draw, (x + 31, y + 135), item["value"], value_font, (0, 0, 0), "lm")
     text(draw, (x + 28, y + 132), item["value"], value_font, TXT, "lm")
@@ -75,9 +77,8 @@ def render_analysis(data):
     draw.rectangle((0, 6, LEFT_W, height), fill=PANEL)
     draw_profile_panel(img, draw, data["player"], 0, 6, (LEFT_W, 420))
     draw.rectangle((0, 426, LEFT_W, 432), fill=ORANGE)
-    draw_summary(draw, data, 40, 478, LEFT_W - 80)
-    text(draw, (LEFT_W // 2, height - 28), "ciekawostki zmieniają się po nowym meczu lub następnego dnia",
-         font("Medium", 17), GREY, "mm")
+    bottom = draw_summary(draw, data, 40, 478, LEFT_W - 80)
+    text(draw, (LEFT_W // 2, bottom + 46), "MAX 1 GENEROWANIE NA DZIEŃ", font("Bold", 22), MUTED, "mm")
 
     rx = LEFT_W + 28
     tile_w = (WIDE_W - rx - 28 - GAP) // 2

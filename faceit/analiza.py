@@ -319,17 +319,31 @@ def collect_analysis_data(nickname, player=None, seed=None):
 
 
 def build_analysis(nickname):
-    """PNG of the facts card; the same facts for the whole day, new ones after a new match or the next day."""
-    import faceit_utils as fu
+    """PNG of the facts card: the facts are computed once per player per day (new matches do not change them),
+    only the profile panel (ELO, level, avatar) follows the player's current state."""
+    import pickle
+
     from faceit.analiza_card import render_analysis
 
     player = fetch_player(nickname)
-    latest = (fu.get_faceit_player_matches(player["player_id"], limit=1) or [{}])[0].get("stats", {}).get("Match Id")
-    key = f"analiza:{player['player_id']}:{latest}:{datetime.now():%Y-%m-%d}"
-    png = card_cache.get(key)
-    if png is None:
-        png = render_analysis(collect_analysis_data(nickname, player))
-        card_cache.put(key, png)
+    day = f"{datetime.now():%Y-%m-%d}"
+    cs2 = player.get("games", {}).get("cs2", {})
+    png_key = f"analiza:{player['player_id']}:{day}:{cs2.get('faceit_elo')}:{cs2.get('skill_level')}"
+    png = card_cache.get(png_key)
+    if png is not None:
+        return png, player["nickname"]
+
+    data_key = f"analiza-data:{player['player_id']}:{day}"
+    raw = card_cache.get(data_key)
+    if raw is not None:
+        data = pickle.loads(raw)  # written only by this function, to our own cache directory
+    else:
+        data = collect_analysis_data(nickname, player)
+        card_cache.put(data_key, pickle.dumps(data))
+    data["player"].update({"elo": cs2.get("faceit_elo", 0), "level": cs2.get("skill_level", 0),
+                           "avatar": player.get("avatar")})
+    png = render_analysis(data)
+    card_cache.put(png_key, png)
     return png, player["nickname"]
 
 
