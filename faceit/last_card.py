@@ -155,7 +155,7 @@ def fit_text(draw, value, weight, size, max_width, min_size=18):
 
 # Thresholds (poor, good) for every metric; the standard (bar middle) lies halfway between them.
 # Averages follow typical HLTV / Faceit level 8-10 values: rating and impact 1.00, KPR/DPR ~0.68,
-# ADR ~75, survival ~32%, multi-kill rounds ~13%, entry success ~50%, headshots ~50%.
+# ADR ~75, survival ~32%, multi-kill rounds ~13%, entry success ~50%, K/D ~1.0.
 THRESHOLDS = {
     "rating": (0.85, 1.15),
     "impact": (0.80, 1.20),
@@ -165,7 +165,7 @@ THRESHOLDS = {
     "survival": (0.24, 0.40),
     "multikill": (0.07, 0.19),
     "entry": (0.35, 0.65),
-    "hs": (0.35, 0.65),
+    "kd": (0.85, 1.15),
 }
 
 
@@ -204,11 +204,11 @@ def player_metrics(stats):
 
     entry_count = stats.get("entry_count", 0)
     entry_rate = stats.get("entry_wins", 0) / entry_count if entry_count else None
-    hs = stats.get("hs", 0) / 100
+    kd = stats["kills"] / stats["deaths"] if stats["deaths"] else float(stats["kills"])
     sides = [
         ("ENTRY %", f"{100 * entry_rate:.0f}%" if entry_rate is not None else "—",
          position_for("entry", entry_rate) if entry_rate is not None else None),
-        ("HS %", f"{100 * hs:.0f}%", position_for("hs", hs)),
+        ("K/D", f"{kd:.2f}", position_for("kd", kd)),
     ]
     bars = [
         ("IMPACT", f"{impact:.2f}", position_for("impact", impact)),

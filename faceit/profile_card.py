@@ -129,8 +129,13 @@ def draw_match_table(img, draw, rows, x, y, width):
         draw_result_icon(draw, x + 42, mid, row["won"], result_color, r=15)
         text(draw, (columns[0][1], mid), row["map"].capitalize(), font("SemiBold", 27), TXT, "lm")
         text(draw, (columns[1][1], mid), row["score"] or "—", font("Bold", 27), result_color, "mm")
-        text(draw, (columns[2][1], mid), f"{row['kills']}/{row['deaths']}/{row['assists']}",
-             font("Medium", 26), TXT, "mm")
+        # K right-aligned, D centred, A left-aligned around fixed slashes so every part lines up
+        kda_x, kda_font = columns[2][1], font("Medium", 26)
+        text(draw, (kda_x - 38, mid), str(row["kills"]), kda_font, TXT, "rm")
+        text(draw, (kda_x - 28, mid), "/", kda_font, MUTED, "mm")
+        text(draw, (kda_x, mid), str(row["deaths"]), kda_font, TXT, "mm")
+        text(draw, (kda_x + 28, mid), "/", kda_font, MUTED, "mm")
+        text(draw, (kda_x + 38, mid), str(row["assists"]), kda_font, TXT, "lm")
         kd = row["kills"] / row["deaths"] if row["deaths"] else float(row["kills"])
         kd_color = GREEN if kd >= 1.1 else RED if kd < 0.9 else TXT
         text(draw, (columns[3][1], mid), f"{kd:.2f}", font("Medium", 26), kd_color, "mm")

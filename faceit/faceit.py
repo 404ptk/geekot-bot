@@ -153,9 +153,7 @@ def collect_profile_data(nickname):
     rounds_total = max(1, totals["rounds"])
     totals["adr"] = totals["damage"] / rounds_total
     totals["hs"] = round(100 * totals["headshots"] / totals["kills"]) if totals["kills"] else 0
-    kd = totals["kills"] / totals["deaths"] if totals["deaths"] else float(totals["kills"])
     extra_chips = [
-        ("K/D", f"{kd:.2f}"),
         ("Kille / mecz", f"{totals['kills'] / games:.1f}"),
         ("Clutche", f"{clutch[0]}/{clutch[1]}"),
         ("Flashe", f"{flash[0]}/{flash[1]}"),
