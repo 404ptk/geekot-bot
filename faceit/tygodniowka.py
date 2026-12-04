@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import asyncio
 import io
 import json
@@ -271,12 +272,22 @@ def collect_weekly_players(start_ts, end_ts, snapshot_elos):
 
     nicknames = load_config()["players"]
     canonical_map = {n.lower(): n for n in nicknames}
-    players = []
-    for nickname in nicknames:
+
+    def fetch(nickname):
         player_data = fu.get_faceit_player_data(nickname)
         if not player_data or not player_data.get("player_id"):
+            return None
+        return player_data, get_matches_in_period(player_data["player_id"], start_ts, end_ts)
+
+    # profiles and match lists of all players at once (match details are already cached on disk)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        fetched = list(pool.map(fetch, nicknames))
+
+    players = []
+    for nickname, result in zip(nicknames, fetched):
+        if result is None:
             continue
-        matches = get_matches_in_period(player_data["player_id"], start_ts, end_ts)
+        player_data, matches = result
         metrics = calculate_weekly_metrics(matches, player_nickname=nickname)
         if not metrics:
             continue
