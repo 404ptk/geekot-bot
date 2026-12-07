@@ -140,9 +140,9 @@ def draw_awards(img, draw, awards, x, y, width):
 def draw_players(img, draw, players, avatars, x, y, width):
     def col(offset):
         return x + offset
-    columns = [("ELO", col(600), "ma"), ("GRY", col(710), "ma"), ("W / L", col(810), "ma"),
-               ("K/D", col(920), "ma"), ("ADR", col(1020), "ma"), ("ENTRY", col(1110), "ma"),
-               ("CLUTCH", col(1200), "ma")]
+    columns = [("ELO", col(500), "ma"), ("GRY", col(580), "ma"), ("W / L", col(658), "ma"),
+               ("K/D", col(740), "ma"), ("ADR", col(822), "ma"), ("ENTRY", col(1115), "ma"),
+               ("CLUTCH", col(1200), "ma"), ("KILLE", col(1005), "ma"), ("KPR", col(905), "ma")]
     height = 64 + ROW_H * len(players) + 10
     draw.rounded_rectangle((x, y, x + width, y + height), 14, fill=PANEL)
     draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=CT_COL)
@@ -158,15 +158,15 @@ def draw_players(img, draw, players, avatars, x, y, width):
         badge = level_icon(p["level"], 30) if p.get("level") else None
         paste(img, badge, (x + 66, mid + 4))
         size = 36
-        while size > 22 and draw.textlength(p["nick"], font=nick_font(size)) > 420:
+        while size > 22 and draw.textlength(p["nick"], font=nick_font(size)) > 340:
             size -= 2
         text(draw, (x + 100, mid - 14), p["nick"], nick_font(size), TXT, "lm")
         if p["partner"]:
-            partner = f"najczęściej z: {p['partner'][0]} ({p['partner'][1]})"
+            partner = f"{p['partner'][0]} ({p['partner'][1]})"
         else:
             partner = "solo"
         sub = f"premade {p['premade']:.0f}%  ·  {partner}"
-        text(draw, (x + 100, mid + 22), sub, fit_text(draw, sub, "Medium", 19, 430, 14), MUTED, "lm")
+        text(draw, (x + 100, mid + 22), sub, fit_text(draw, sub, "Medium", 19, 350, 14), MUTED, "lm")
 
         # ELO now + change since the snapshot
         elo = str(p["elo"]) if p["elo"] is not None else "—"
@@ -183,7 +183,8 @@ def draw_players(img, draw, players, avatars, x, y, width):
         text(draw, (columns[2][1], mid - 12), f"{p['wins']} / {p['losses']}", font("Medium", 26), TXT, "mm")
         text(draw, (columns[2][1], mid + 22), f"{100 * winrate:.0f}%", font("Bold", 21), wr_color, "mm")
         for (metric, value, shown), (_, cx, _) in zip(
-                (("kd", p["kd"], f"{p['kd']:.2f}"), ("adr", p["adr"], f"{p['adr']:.0f}")), columns[3:5]):
+                (("kd", p["kd"], f"{p['kd']:.2f}"), ("adr", p["adr"], f"{p['adr']:.0f}"),
+                 ("kpr", p["kpr"], f"{p['kpr']:.2f}")), columns[3:5] + columns[8:9]):
             _, color = grade(position_for(metric, value))
             text(draw, (cx, mid), shown, font("Bold", 30), color, "mm")
         for (rate, count), (_, cx, _) in zip(((p["entry_wr"], p["entry_count"]), (p["clutch_wr"], p["clutch_count"])),
@@ -193,6 +194,10 @@ def draw_players(img, draw, players, avatars, x, y, width):
                 text(draw, (cx, mid + 22), f"z {count}", font("Medium", 19), MUTED, "mm")
             else:
                 text(draw, (cx, mid), "—", font("Medium", 26), MUTED, "mm")
+        # kills: total in the week + average per match
+        kx = columns[7][1]
+        text(draw, (kx, mid - 12), str(p["total_kills"]), font("Bold", 30), TXT, "mm")
+        text(draw, (kx, mid + 22), f"{p['avg_kills']:.1f} / mecz", font("Medium", 19), MUTED, "mm")
     return y + height
 
 
@@ -237,7 +242,7 @@ def render_empty_week(data):
     draw.rounded_rectangle((tx, 28, tx + tw, height - 28), 14, fill=PANEL)
     draw.rounded_rectangle((tx, 28, tx + tw, 34), 3, fill=CT_COL)
     text(draw, (tx + 100, 68), "GRACZ", font("SemiBold", 19), MUTED, "lm")
-    for label, off in (("ELO", 600), ("GRY", 710), ("W / L", 810), ("K/D", 920), ("ADR", 1020)):
+    for label, off in (("ELO", 500), ("GRY", 580), ("W / L", 658), ("K/D", 740), ("ADR", 822), ("KPR", 905), ("KILLE", 1005)):
         text(draw, (tx + off, 68), label, font("SemiBold", 19), MUTED, "mm")
     for i in range(7):
         top = 92 + i * 92

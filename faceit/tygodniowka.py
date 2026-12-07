@@ -77,6 +77,7 @@ def calculate_weekly_metrics(matches, player_nickname=None):
     count = len(matches)
     wins = 0
     total_kills = 0
+    total_rounds = 0
     total_deaths = 0
     total_adr = 0.0
     total_clutch_count = 0
@@ -108,6 +109,10 @@ def calculate_weekly_metrics(matches, player_nickname=None):
     for match in matches:
         stats = match.get("stats", {})
         total_kills += int(stats.get("Kills", 0))
+        try:
+            total_rounds += int(stats.get("Rounds") or sum(int(x) for x in str(stats.get("Score", "")).split("/")))
+        except ValueError:
+            pass
         total_deaths += int(stats.get("Deaths", 0))
         total_adr += float(stats.get("ADR", 0))
         if stats.get("Result") == "1":
@@ -173,6 +178,7 @@ def calculate_weekly_metrics(matches, player_nickname=None):
 
     losses = count - wins
     avg_kills = total_kills / count
+    kpr = total_kills / total_rounds if total_rounds else avg_kills / 24
     avg_adr = total_adr / count
     kd = total_kills / total_deaths if total_deaths > 0 else float(total_kills)
     winratio = (wins / count) * 100
@@ -186,6 +192,7 @@ def calculate_weekly_metrics(matches, player_nickname=None):
         "losses": losses,
         "total_kills": total_kills,
         "avg_kills": avg_kills,
+        "kpr": kpr,
         "avg_adr": avg_adr,
         "kd": kd,
         "winratio": winratio,
@@ -300,7 +307,7 @@ def collect_weekly_players(start_ts, end_ts, snapshot_elos):
             "level": elo_to_faceit_level(elo) or cs2.get("skill_level"),
             "elo": elo, "elo_diff": elo - start_elo if elo is not None and start_elo is not None else None,
             "games": metrics["count"], "wins": metrics["wins"], "losses": metrics["losses"],
-            "kd": metrics["kd"], "adr": metrics["avg_adr"], "avg_kills": metrics["avg_kills"],
+            "kd": metrics["kd"], "adr": metrics["avg_adr"], "avg_kills": metrics["avg_kills"], "kpr": metrics["kpr"], "total_kills": metrics["total_kills"],
             "entry_wr": metrics["entry_wr"], "entry_count": metrics["entry_count"],
             "clutch_wr": metrics["clutch_wr"], "clutch_count": metrics["clutch_count"],
             "premade": premade, "partner": partner,
@@ -317,7 +324,8 @@ def weekly_awards(players):
         return []
 
     def score(p):
-        return p["kd"] * 100 + p["adr"] + p["avg_kills"] * 10
+        # kills per round, not per match: long matches shouldn't inflate the score (x250 ~ old x10 scale)
+        return p["kd"] * 100 + p["adr"] + p["kpr"] * 250
 
     goat, troll = max(players, key=score), min(players, key=score)
     awards = [
