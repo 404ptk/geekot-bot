@@ -1,5 +1,4 @@
 import asyncio
-import io
 import json
 import logging
 import math
@@ -262,10 +261,14 @@ def build_views(notice=""):
     views = []
     for index, page in enumerate(pages):
         children = []
+        header = "# Ściana Wstydu\nSortowane po najniższym ADR."
         if index == 0 and include_image:
-            children.append(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://sciana_wstydu.png")))
+            # Grafika jako miniatura obok nagłówka: embed zostaje wąski i niski.
+            children.append(discord.ui.Section(
+                discord.ui.TextDisplay(header),
+                accessory=discord.ui.Thumbnail("attachment://sciana_wstydu.png")))
         elif index == 0:
-            children.append(discord.ui.TextDisplay("# Ściana Wstydu\nSortowane po najniższym ADR."))
+            children.append(discord.ui.TextDisplay(header))
         else:
             children.append(discord.ui.TextDisplay("## Ściana Wstydu — ciąg dalszy"))
         entries, summary = page if isinstance(page, tuple) else (page, None)
@@ -282,29 +285,12 @@ def build_views(notice=""):
     return views, include_image
 
 
-BANNER_KEEP_RATIO = 0.56  # zostawiamy górne ~56% grafiki (napis), dół jest zbędny
-_banner_cache = None
-
-
-def cropped_banner():
-    """Przycięta grafika w pamięci; oryginał na dysku zostaje nietknięty."""
-    global _banner_cache
-    if _banner_cache is None:
-        from PIL import Image
-        with Image.open(SIEROTY_WSTYDU_IMAGE_FILE) as image:
-            width, height = image.size
-            buffer = io.BytesIO()
-            image.crop((0, 0, width, round(height * BANNER_KEEP_RATIO))).save(buffer, format="PNG", optimize=True)
-        _banner_cache = buffer.getvalue()
-    return _banner_cache
-
-
 async def send_list(interaction, notice=""):
     views, include_image = build_views(notice)
     for index, view in enumerate(views):
         kwargs = {"view": view, "allowed_mentions": MENTIONS}
         if index == 0 and include_image:
-            kwargs["file"] = discord.File(io.BytesIO(cropped_banner()), filename="sciana_wstydu.png")
+            kwargs["file"] = discord.File(SIEROTY_WSTYDU_IMAGE_FILE, filename="sciana_wstydu.png")
         if index == 0 and not interaction.response.is_done():
             await interaction.response.send_message(**kwargs)
         else:
