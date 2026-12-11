@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import logging
 import math
@@ -183,7 +184,7 @@ def build_entry_text(rank, entry, widths, previous_positions, previous_lookup):
     kda = str(entry.get("kda", "N/A"))
     kd = get_sieroty_kd_value(entry)
     # Link do lobby nie jest wyświetlany (limit znaków), ale zostaje zapisany w sieroty.json.
-    return (f"{prefix} [**{discord.utils.escape_markdown(nick)}**]({profile}) ({entry.get('date', '?')}) {change}\n"
+    return (f"{prefix} [**{escaped(nick)}**]({profile}) ({entry.get('date', '?')}) {change}\n"
             f"`ADR: {adr:<{adr_w}} | K/D/A: {kda:<{kda_w}} | K/D: {kd:>{kd_w}}`")
 
 
@@ -245,7 +246,10 @@ async def run_fetch(interaction, func, *args):
 
 
 def escaped(value, limit=100):
-    return discord.utils.escape_markdown(discord.utils.escape_mentions(str(value)))[:limit]
+    # Prefiks "x" sprawia, że "-" na początku nicku nie jest traktowany jak lista
+    # i nie dostaje widocznego "\" (np. -Masny-, -mateuko).
+    text = discord.utils.escape_mentions(str(value))
+    return discord.utils.escape_markdown("x" + text)[1:][:limit]
 
 
 def build_views(notice=""):
@@ -278,12 +282,29 @@ def build_views(notice=""):
     return views, include_image
 
 
+BANNER_KEEP_RATIO = 0.56  # zostawiamy górne ~56% grafiki (napis), dół jest zbędny
+_banner_cache = None
+
+
+def cropped_banner():
+    """Przycięta grafika w pamięci; oryginał na dysku zostaje nietknięty."""
+    global _banner_cache
+    if _banner_cache is None:
+        from PIL import Image
+        with Image.open(SIEROTY_WSTYDU_IMAGE_FILE) as image:
+            width, height = image.size
+            buffer = io.BytesIO()
+            image.crop((0, 0, width, round(height * BANNER_KEEP_RATIO))).save(buffer, format="PNG", optimize=True)
+        _banner_cache = buffer.getvalue()
+    return _banner_cache
+
+
 async def send_list(interaction, notice=""):
     views, include_image = build_views(notice)
     for index, view in enumerate(views):
         kwargs = {"view": view, "allowed_mentions": MENTIONS}
         if index == 0 and include_image:
-            kwargs["file"] = discord.File(SIEROTY_WSTYDU_IMAGE_FILE, filename="sciana_wstydu.png")
+            kwargs["file"] = discord.File(io.BytesIO(cropped_banner()), filename="sciana_wstydu.png")
         if index == 0 and not interaction.response.is_done():
             await interaction.response.send_message(**kwargs)
         else:
