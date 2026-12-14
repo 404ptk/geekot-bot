@@ -32,20 +32,6 @@ def normalize_allowed_levels(levels: Optional[List[str]]) -> List[str]:
     return [level for level in ALL_LEVELS if level in levels]
 
 
-def update_allowed_levels(filters: Dict[str, Any], **toggles: Optional[bool]) -> List[str]:
-    allowed = set(normalize_allowed_levels(filters.get("allowed_levels")))
-    for level, enabled in toggles.items():
-        if enabled is None:
-            continue
-        if enabled:
-            allowed.add(level)
-        else:
-            allowed.discard(level)
-    normalized = [level for level in ALL_LEVELS if level in allowed]
-    filters["allowed_levels"] = normalized
-    return normalized
-
-
 def normalize_location(value: str) -> str:
     return (
         unicodedata.normalize("NFKD", value)
@@ -75,17 +61,6 @@ def location_summary(filters: Dict[str, Any]) -> str:
     if include_remote:
         return "tylko w pełni zdalne"
     return "wszystkie"
-
-
-def levels_summary(filters: Dict[str, Any]) -> str:
-    allowed = normalize_allowed_levels(filters.get("allowed_levels"))
-    labels = [LEVEL_LABELS[level] for level in allowed]
-    disabled = [LEVEL_LABELS[level] for level in ALL_LEVELS if level not in allowed]
-    text = ", ".join(labels) if labels else "brak"
-    if disabled:
-        text += f"\nWyłączone: {', '.join(disabled)}"
-    text += "\nOferty bez rozpoznanego poziomu: zawsze dozwolone"
-    return text
 
 
 def filters_summary(filters: Dict[str, Any]) -> str:

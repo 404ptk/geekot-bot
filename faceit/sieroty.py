@@ -37,29 +37,6 @@ def get_sieroty_entry_key(entry):
     return f"{entry.get('match_id')}_{entry.get('nick')}_{entry.get('date')}"
 
 
-def get_sieroty_lobby_link(entry, ranking_lookup=None):
-    if ranking_lookup:
-        ranking_entry = ranking_lookup.get(get_sieroty_entry_key(entry))
-        if ranking_entry:
-            lobby_link = str(ranking_entry.get("lobby_link", "")).strip()
-            if lobby_link:
-                return lobby_link
-
-            match_id = str(ranking_entry.get("match_id", "")).strip()
-            if match_id and match_id.lower() != "manual":
-                return f"https://www.faceit.com/en/cs2/room/{match_id}/scoreboard"
-
-    lobby_link = str(entry.get("lobby_link", "")).strip()
-    if lobby_link:
-        return lobby_link
-
-    match_id = str(entry.get("match_id", "")).strip()
-    if match_id and match_id.lower() != "manual":
-        return f"https://www.faceit.com/en/cs2/room/{match_id}/scoreboard"
-
-    return ""
-
-
 def get_sieroty_kd_value(entry):
     kd_value = str(entry.get("kd", "")).strip()
     if kd_value and kd_value.upper() != "N/A":

@@ -1,7 +1,7 @@
 import json
 import os
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -372,10 +372,6 @@ def remove_bidirectional_relation(data: Dict[str, Dict[str, str]], user_a: str, 
         del data[user_b][user_a]
         if not data[user_b]:
             del data[user_b]
-
-
-def get_pair_key(user_a: str, user_b: str) -> str:
-    return "|".join(sorted([user_a, user_b]))
 
 
 def parse_iso_datetime(value: str) -> datetime:

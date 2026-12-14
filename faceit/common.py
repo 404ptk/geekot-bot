@@ -34,15 +34,3 @@ def get_country_flag_badge(guild, country_code):
         return emoji_text
 
     return _country_code_to_unicode_flag(country_code)
-
-
-def format_faceit_form(outcomes):
-    if not outcomes:
-        return "❓"
-
-    emoji_map = {
-        "W": "🟢",
-        "L": "🔴",
-        "?": "⚪",
-    }
-    return " ".join(emoji_map.get(outcome, "⚪") for outcome in outcomes)

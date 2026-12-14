@@ -16,10 +16,3 @@ def load_state():
 
 def save_state(state):
     save_json(STATE_FILE, state)
-
-
-def invalidate_state_for_reseed():
-    state = load_state()
-    state["initialized"] = False
-    state["seen_uuids"] = []
-    save_state(state)
