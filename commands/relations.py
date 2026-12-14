@@ -207,6 +207,116 @@ def build_relation_unchanged_embed(user_a: str, user_b: str, relation_key: str) 
     return embed
 
 
+ZGODA_REQUEST_TIMEOUT = 24 * 60 * 60
+
+
+def alias_to_user_id(alias: str) -> Optional[int]:
+    for user_id, value in USER_ID_TO_ALIAS.items():
+        if value == alias:
+            return user_id
+    return None
+
+
+def build_zgoda_request_embed(
+    user_a: str,
+    user_b: str,
+    existing_relation: Optional[str],
+    description: Optional[str] = None,
+    outcome: Optional[str] = None,
+) -> discord.Embed:
+    """Pending /dodajrelacje zgoda: user_b has to accept. outcome: None (waiting), 'accepted', 'rejected', 'expired'."""
+    emoji = RELATION_EMOJIS["zgoda"]
+    colors = {
+        None: discord.Color.green(),
+        "accepted": discord.Color.green(),
+        "rejected": discord.Color.red(),
+        "expired": discord.Color.dark_grey(),
+    }
+    lines = []
+    if description:
+        lines.append(f'"{description}"')
+    status = {
+        None: f"⏳ Czeka na odpowiedź **{user_b}**.",
+        "accepted": f"✅ **{user_b}** przyjął zgodę.",
+        "rejected": f"❌ **{user_b}** się nie zgodził. Relacja zostaje bez zmian.",
+        "expired": f"⌛ **{user_b}** nie odpowiedział na czas. Relacja zostaje bez zmian.",
+    }[outcome]
+    lines.append(status)
+
+    embed = discord.Embed(
+        title=f"{emoji} **{user_a}** chce trzymać zgodę z **{inflect_second_nick_with_z(user_b)}**",
+        description="\n".join(lines),
+        color=colors[outcome],
+    )
+    apply_relation_image(embed, "zgoda")
+    embed.add_field(name="Proponowana", value=f"{emoji} **{relation_label_singular('zgoda')}**", inline=True)
+    current = (
+        f"{RELATION_EMOJIS.get(existing_relation, '✨')} **{relation_label_singular(existing_relation)}**"
+        if existing_relation else "brak"
+    )
+    embed.add_field(name="Obecnie", value=current, inline=True)
+    return embed
+
+
+class ZgodaRequestView(discord.ui.View):
+    """Buttons under a zgoda request; only user_b can answer."""
+
+    def __init__(self, user_a: str, user_b: str, existing_relation: Optional[str], description: Optional[str]):
+        super().__init__(timeout=ZGODA_REQUEST_TIMEOUT)
+        self.user_a = user_a
+        self.user_b = user_b
+        self.existing_relation = existing_relation
+        self.description = description
+        self.message: Optional[discord.Message] = None
+        self.done = False
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if resolve_actor_nick(interaction) != self.user_b:
+            await interaction.response.send_message(
+                f"Tylko **{self.user_b}** może odpowiedzieć na tę prośbę.", ephemeral=True
+            )
+            return False
+        return True
+
+    def _embed(self, outcome: Optional[str]) -> discord.Embed:
+        return build_zgoda_request_embed(self.user_a, self.user_b, self.existing_relation, self.description, outcome)
+
+    @discord.ui.button(label="Akceptuję", style=discord.ButtonStyle.success, emoji="🤝")
+    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.done:
+            return
+        self.done = True
+        self.stop()
+
+        data = load_relations()
+        previous = data.get(self.user_a, {}).get(self.user_b)
+        set_bidirectional_relation(data, self.user_a, self.user_b, "zgoda")
+        save_relations(data)
+
+        await interaction.response.edit_message(embed=self._embed("accepted"), view=None)
+        await interaction.followup.send(
+            embed=build_relation_embed(self.user_a, self.user_b, "zgoda", previous, self.description),
+            file=build_relation_image_file("zgoda") or discord.utils.MISSING,
+        )
+
+    @discord.ui.button(label="Odrzucam", style=discord.ButtonStyle.danger)
+    async def reject(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.done:
+            return
+        self.done = True
+        self.stop()
+        await interaction.response.edit_message(embed=self._embed("rejected"), view=None)
+
+    async def on_timeout(self):
+        if self.done or self.message is None:
+            return
+        self.done = True
+        try:
+            await self.message.edit(embed=self._embed("expired"), view=None)
+        except discord.HTTPException:
+            pass
+
+
 def load_relations() -> Dict[str, Dict[str, str]]:
     if not os.path.exists(RELATIONS_FILE):
         return {}
@@ -657,6 +767,20 @@ async def setup_relations_commands(client: discord.Client, tree: app_commands.Co
 
         data = load_relations()
         existing_relation = data.get(user_a, {}).get(user_b)
+
+        if relation_key == "zgoda" and existing_relation != "zgoda":
+            # Zgoda needs the other side's consent: ask with buttons, save only on accept.
+            view = ZgodaRequestView(user_a, user_b, existing_relation, opis)
+            target_id = alias_to_user_id(user_b)
+            await interaction.response.send_message(
+                content=f"<@{target_id}>" if target_id else None,
+                embed=build_zgoda_request_embed(user_a, user_b, existing_relation, opis),
+                file=build_relation_image_file("zgoda") or discord.utils.MISSING,
+                view=view,
+                allowed_mentions=discord.AllowedMentions(users=True),
+            )
+            view.message = await interaction.original_response()
+            return
 
         set_bidirectional_relation(data, user_a, user_b, relation_key)
         save_relations(data)
