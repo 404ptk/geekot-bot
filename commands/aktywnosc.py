@@ -461,6 +461,34 @@ def build_heatmap_image(stats: dict) -> io.BytesIO:
     return buffer
 
 
+async def _read_avatar(member: discord.Member) -> Optional[bytes]:
+    try:
+        return await asyncio.wait_for(member.display_avatar.with_size(512).read(), timeout=10)
+    except (discord.HTTPException, asyncio.TimeoutError):
+        return None
+
+
+def build_activity_card(member: discord.Member, avatar_raw: Optional[bytes], stats: dict) -> io.BytesIO:
+    """The /aktywnosc card (see commands/aktywnosc_card.py); the embed with build_heatmap_image stays as a fallback."""
+    from commands.aktywnosc_card import render_activity
+
+    avatar = None
+    if avatar_raw:
+        try:
+            avatar = Image.open(io.BytesIO(avatar_raw)).convert("RGB")
+        except OSError:
+            avatar = None
+    legend = [(label, LEVEL_COLORS[i]) for i, label in enumerate(LEVEL_LABELS) if i]
+    png = render_activity(
+        name=member.display_name,
+        role_color=member.colour.to_rgb() if member.colour.value else None,
+        avatar=avatar, stats=stats, color_for_seconds=color_for_seconds, legend=legend, etat_color=COLOR_ETAT,
+        date_range=f"{format_date_pl(stats['days'][0])} – {format_date_pl(stats['today'])}",
+        format_duration=format_duration, dni_label=dni_label,
+    )
+    return io.BytesIO(png)
+
+
 def build_emoji_grid(stats: dict) -> str:
     today = stats["today"]
     days: List[date] = stats["days"]
@@ -633,10 +661,9 @@ async def setup_aktywnosc_commands(client: discord.Client, tree: app_commands.Co
         embed = build_embed(target, stats)
 
         try:
-            buffer = await asyncio.to_thread(build_heatmap_image, stats)
-            file = discord.File(fp=buffer, filename="aktywnosc.png")
-            embed.set_image(url="attachment://aktywnosc.png")
-            await interaction.followup.send(embed=embed, file=file)
+            avatar_raw = await _read_avatar(target)
+            buffer = await asyncio.to_thread(build_activity_card, target, avatar_raw, stats)
+            await interaction.followup.send(file=discord.File(fp=buffer, filename="aktywnosc.png"))
         except discord.NotFound:
             print("[aktywnosc] Interakcja wygasła zanim zdążyła wyjść odpowiedź.")
         except Exception as exc:
