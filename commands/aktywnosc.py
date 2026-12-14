@@ -175,11 +175,12 @@ def reconcile_daily_voice_sessions(guild: Optional[discord.Guild], now: float, d
     return changed
 
 
-def seconds_by_day_for_user(user_id: int) -> Dict[str, float]:
-    with _file_lock:
-        data = load_activity()
-        raw = data.get(str(user_id), {})
-        seconds_map = {day: float(value) for day, value in raw.items() if isinstance(value, (int, float))}
+def seconds_by_day_for_user(user_id: int, data: Optional[dict] = None) -> Dict[str, float]:
+    if data is None:
+        with _file_lock:
+            data = load_activity()
+    raw = data.get(str(user_id), {})
+    seconds_map = {day: float(value) for day, value in raw.items() if isinstance(value, (int, float))}
 
     start_ts = active_voice_sessions.get(user_id)
     if start_ts is not None:
@@ -187,6 +188,25 @@ def seconds_by_day_for_user(user_id: int) -> Dict[str, float]:
             key = day.isoformat()
             seconds_map[key] = seconds_map.get(key, 0) + seconds
     return seconds_map
+
+
+RANKED_STATS = ("active_count", "total_seconds", "current_streak", "longest_streak")
+
+
+def server_ranks(user_id: int) -> Dict[str, Optional[Tuple[int, int]]]:
+    """Place of the user among everyone with any activity, per stat: {stat: (place, people)} or None when the
+    user has nothing there. Ties share a place (two people with 12 active days are both #3)."""
+    with _file_lock:
+        data = load_activity()
+    uids = {int(uid) for uid in data if str(uid).isdigit()} | set(active_voice_sessions)
+    today = today_warsaw()
+    everyone = {uid: compute_stats(seconds_by_day_for_user(uid, data), today) for uid in uids}
+    ranks: Dict[str, Optional[Tuple[int, int]]] = {}
+    for key in RANKED_STATS:
+        values = [stats[key] for stats in everyone.values() if stats[key] > 0]
+        mine = everyone.get(user_id, {}).get(key, 0)
+        ranks[key] = (1 + sum(1 for v in values if v > mine), len(values)) if mine > 0 else None
+    return ranks
 
 
 def window_dates(today: Optional[date] = None) -> List[date]:
@@ -468,7 +488,8 @@ async def _read_avatar(member: discord.Member) -> Optional[bytes]:
         return None
 
 
-def build_activity_card(member: discord.Member, avatar_raw: Optional[bytes], stats: dict) -> io.BytesIO:
+def build_activity_card(member: discord.Member, avatar_raw: Optional[bytes], stats: dict,
+                        ranks: Optional[dict] = None) -> io.BytesIO:
     """The /aktywnosc card (see commands/aktywnosc_card.py); the embed with build_heatmap_image stays as a fallback."""
     from commands.aktywnosc_card import render_activity
 
@@ -484,7 +505,7 @@ def build_activity_card(member: discord.Member, avatar_raw: Optional[bytes], sta
         role_color=member.colour.to_rgb() if member.colour.value else None,
         avatar=avatar, stats=stats, color_for_seconds=color_for_seconds, legend=legend, etat_color=COLOR_ETAT,
         date_range=f"{format_date_pl(stats['days'][0])} – {format_date_pl(stats['today'])}",
-        format_duration=format_duration, dni_label=dni_label,
+        format_duration=format_duration, dni_label=dni_label, ranks=ranks or {},
     )
     return io.BytesIO(png)
 
@@ -662,7 +683,8 @@ async def setup_aktywnosc_commands(client: discord.Client, tree: app_commands.Co
 
         try:
             avatar_raw = await _read_avatar(target)
-            buffer = await asyncio.to_thread(build_activity_card, target, avatar_raw, stats)
+            ranks = await asyncio.to_thread(server_ranks, target.id)
+            buffer = await asyncio.to_thread(build_activity_card, target, avatar_raw, stats, ranks)
             await interaction.followup.send(file=discord.File(fp=buffer, filename="aktywnosc.png"))
         except discord.NotFound:
             print("[aktywnosc] Interakcja wygasła zanim zdążyła wyjść odpowiedź.")
