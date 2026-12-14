@@ -14,7 +14,7 @@ HELP_CATEGORIES = (
     ("masny", "📊 Masny", "Tabela, wymówki i spawn", {"masny", "resetmasny", "wymowki", "spawn"}),
     ("games", "🕹️ Gry i wyjazdy", "Impostor, skojarzenia, cyfry, lista gier, Minecraft i wakacje", {"impostor", "skojarzenia", "cyfry", "gry", "ile", "ilereset", "wakacje"}),
     ("community", "👥 Serwer i relacje", "Aktywność, ranking, rangi, cytaty, avatary i relacje", {"aktywnosc", "ranking", "ranga", "cytat", "avatar", "relacje", "zgoda", "dodajrelacje"}),
-    ("admin", "⚙️ Moderacja i konfiguracja", "Kanały, ustawienia, oferty i komendy slash", {"config", "zamknij", "otworz", "czysc", "wyczysc", "sync", "guildsync", "clearcmds", "clearglobalcmds", "slashlist", "gslashlist", "resetdiscordranking"}),
+    ("admin", "⚙️ Moderacja i konfiguracja", "Kanały, ustawienia, oferty i komendy slash", {"config", "zamknij", "otworz", "czysc", "wyczysc", "sync", "guildsync", "clearcmds", "clearglobalcmds", "slashlist", "gslashlist"}),
     ("other", "📜 Pomoc i pozostałe", "Pomoc, changelog i inne komendy", set()),
 )
 

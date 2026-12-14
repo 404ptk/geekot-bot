@@ -13,7 +13,6 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import io
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-from config.conf_permissions_settings import require_moderator_command
 
 STATS_FILE = "txt/server_stats.json"
 RANKING_METADATA_KEY = "_ranking_metadata"
@@ -130,6 +129,11 @@ def credit_voice_time(stats: dict, user_id: int, duration: float, timestamp: Opt
 
     stats[user_id_str]["voice_time"] = stats[user_id_str].get("voice_time", 0) + duration
     stats[user_id_str]["last_voice_activity"] = timestamp if timestamp is not None else time.time()
+    try:
+        from commands.levels import add_voice_xp
+        add_voice_xp(user_id, duration)
+    except Exception:
+        logging.exception("Levels: voice XP failed for %s", user_id)
     return stats
 
 
@@ -215,7 +219,9 @@ def reset_discord_ranking(guild, now):
                 for member in channel.members:
                     if not member.bot and is_voice_countable(member.voice, member.id):
                         active_voice_sessions[member.id] = now
-        return True
+    # Reset rankingu zeruje też poziomy kont (XP i rangi).
+    from commands.levels import reset_levels
+    return reset_levels(now)
 
 def update_message_count(user_id, timestamp=None):
     with _stats_lock:
@@ -549,6 +555,11 @@ async def setup_fun_commands(client: discord.Client, tree: app_commands.CommandT
             return
 
         update_message_count(message.author.id, message.created_at.timestamp())
+        try:
+            from commands.levels import add_message_xp
+            add_message_xp(message.author.id, message.created_at.timestamp())
+        except Exception:
+            logging.exception("Levels: message XP failed for %s", message.author.id)
 
     async def listener_on_voice_state_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         if member.bot or member.guild is None or member.guild.id != guild_id:
@@ -586,27 +597,6 @@ async def setup_fun_commands(client: discord.Client, tree: app_commands.CommandT
                     apply_voice_session(member, now)
 
     # --- Komendy ---
-    @tree.command(name="resetdiscordranking", description="Resetuje ranking aktywności głosowej i wiadomości", guild=guild_obj)
-    async def resetdiscordranking(interaction: discord.Interaction):
-        if not await require_moderator_command(interaction, "resetdiscordranking"):
-            return
-        await interaction.response.defer(ephemeral=True)
-        now = time.time()
-        guild = interaction.guild or client.get_guild(guild_id)
-        if not reset_discord_ranking(guild, now):
-            await interaction.followup.send("Nie udało się zapisać resetu rankingu. Spróbuj ponownie.", ephemeral=True)
-            return
-        await interaction.followup.send(
-            f"Ranking głosowy i wiadomości został wyzerowany. {ranking_reset_label(now)}.", ephemeral=True)
-
-    @resetdiscordranking.error
-    async def resetdiscordranking_error(interaction: discord.Interaction, error):
-        logging.error("Ranking reset failed", exc_info=(type(error), error, error.__traceback__))
-        if interaction.response.is_done():
-            await interaction.followup.send("Nie udało się zresetować rankingu.", ephemeral=True)
-        else:
-            await interaction.response.send_message("Nie udało się zresetować rankingu.", ephemeral=True)
-
     @tree.command(name="ranking", description="Wyświetla ranking aktywności serwera", guild=guild_obj)
     @app_commands.describe(nick="Użytkownik, którego kartę aktywności chcesz zobaczyć (opcjonalnie)")
     async def ranking(interaction: discord.Interaction, nick: Optional[discord.Member] = None):
