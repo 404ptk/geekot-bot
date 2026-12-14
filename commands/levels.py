@@ -20,7 +20,6 @@ from PIL import Image
 LEVELS_FILE = Path("txt/levels.json")
 STATS_FILE = Path("txt/server_stats.json")
 META_KEY = "_meta"
-RANKS_CHANNEL_ID = 1581951215103778866
 
 MESSAGE_XP = (17, 27)          # random per message
 MESSAGE_COOLDOWN = 60          # seconds: at most one rewarded message per minute (anti-spam)
@@ -195,7 +194,7 @@ def build_levelup_image(name: str, avatar_raw: Optional[bytes], old_level: int, 
 
 
 def build_profile_image(member: discord.Member, avatar_raw: Optional[bytes], document: dict) -> io.BytesIO:
-    from commands.levels_card import render_profile
+    from commands.levels_card import render_profile, short
     from commands.ranking_card import MSG, VOICE
 
     entry = document.get(str(member.id), {})
@@ -205,8 +204,8 @@ def build_profile_image(member: discord.Member, avatar_raw: Optional[bytes], doc
     rank = next((i for i, (uid, _) in enumerate(board, 1) if uid == str(member.id)), None)
     voice_minutes = entry.get("voice_xp", 0) / VOICE_XP_PER_MINUTE
     sources = [
-        ("Wiadomości", f"{int(entry.get('msg_xp', 0)):,} XP".replace(",", " "), MSG),
-        ("Kanały głosowe", f"{int(entry.get('voice_xp', 0)):,} XP".replace(",", " "), VOICE),
+        ("Wiadomości", f"{short(entry.get('msg_xp', 0))} XP", MSG),
+        ("Kanały głosowe", f"{short(entry.get('voice_xp', 0))} XP", VOICE),
         ("Czas na głosowych", f"{int(voice_minutes // 60)}h {int(voice_minutes % 60)}m", (120, 126, 140)),
     ]
     png = render_profile(name=member.display_name,
@@ -246,15 +245,20 @@ async def _read_avatar(member) -> Optional[bytes]:
 async def announce_levelups():
     if not _pending_levelups or CLIENT_REF is None:
         return
-    channel = CLIENT_REF.get_channel(RANKS_CHANNEL_ID)
+    from config import conf_levels_settings as levels_settings
+
+    settings = levels_settings.load_config()
+    channel = CLIENT_REF.get_channel(settings['channel_id'])
     guild = CLIENT_REF.get_guild(GUILD_ID) if GUILD_ID else None
     # one card per person even if several levels came at once
     merged: dict[int, tuple[int, int]] = {}
     while _pending_levelups:
         uid, old, new = _pending_levelups.pop(0)
         merged[uid] = (min(old, merged.get(uid, (old, new))[0]), new)
+    if not settings['enabled']:
+        return  # announcements off: drop the queue, levels themselves keep counting
     if channel is None or guild is None:
-        logging.warning("Levels: ranks channel %s not found", RANKS_CHANNEL_ID)
+        logging.warning("Levels: ranks channel %s not found", settings['channel_id'])
         return
     document = load_levels()
     for uid, (old, new) in merged.items():
