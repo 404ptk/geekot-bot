@@ -8,7 +8,7 @@ import math
 from PIL import Image, ImageDraw, ImageFilter
 
 from commands.ranking_card import GOLD, SILVER, BRONZE, fit_font
-from faceit.last_card import GREY, MUTED, TRACK, TXT, finish, font, text
+from faceit.last_card import GREY, MUTED, TRACK, TXT, finish, font, nick_font, nick_text, text
 from faceit.profile_card import mix
 
 MEDALS = {1: GOLD, 2: SILVER, 3: BRONZE}
@@ -138,7 +138,7 @@ def corner_note(draw, width, height, note):
 def rank_title(draw, cx, cy, name, color, size=34, wings=86):
     """Spaced rank name between two thin lines with diamonds."""
     title = " ".join(name.upper())
-    title_font = font("Bold", size)
+    title_font = nick_font(size)
     width = draw.textlength(title, font=title_font)
     text(draw, (cx, cy), title, title_font, color, "mm")
     for side in (-1, 1):
@@ -159,8 +159,8 @@ def render_levelup(*, name, avatar, old_level, level, tier, new_tier, xp_into, x
     cx = width // 2
     draw = emblem(img, avatar, name, level, tier, (cx, 190), 125)
     rank_title(draw, cx, 410, tier["name"], color)
-    name_font = fit_font(draw, name, lambda s: font("Bold", s), 40, width - 160, 22)
-    text(draw, (cx, 475), name, name_font, TXT, "mm")
+    name_font = fit_font(draw, name, nick_font, 40, width - 160, 22)
+    nick_text(draw, (cx, 475), name, name_font, TXT)
     text(draw, (cx, 513), "odblokowuje nową rangę" if new_tier else f"awans z LVL {old_level}", font("Medium", 21),
          color if new_tier else MUTED, "mm")
     xp_bar(draw, 190, 550, width - 380, 9, xp_into / xp_needed if xp_needed else 0, color)
@@ -182,8 +182,8 @@ def render_profile(*, name, role_color, avatar, level, tier, next_tier, xp_total
 
     draw = emblem(img, avatar, name, level, tier, (cx, 200), 125)
     rank_title(draw, cx, 420, tier["name"], color)
-    name_font = fit_font(draw, name, lambda s: font("Bold", s), 44, width - 160, 22)
-    text(draw, (cx, 483), name, name_font, role_color or TXT, "mm")
+    name_font = fit_font(draw, name, nick_font, 44, width - 160, 22)
+    nick_text(draw, (cx, 483), name, name_font, role_color or TXT)
 
     # progress
     bx, bw = 120, width - 240
@@ -253,11 +253,11 @@ def _leader_row(img, draw, row, x0, y, x1, row_h):
     level_text = f"LVL {row['level']}"
     level_font = font("Bold", 34)
     level_w = draw.textlength(level_text, font=level_font)
-    name_font = fit_font(draw, row["name"], lambda s: font("Bold", s), 32, right - level_w - 24 - tx, 16)
-    text(draw, (tx, mid - 22), row["name"], name_font, TXT, "lm")
+    name_font = fit_font(draw, row["name"], nick_font, 32, right - level_w - 24 - tx, 16)
+    nick_text(draw, (tx, mid - 22), row["name"], name_font, TXT, "l")
     text(draw, (right, mid - 22), level_text, level_font, TXT, "rm")
     # rank and xp, then a thick bar with the share to the next level
-    text(draw, (tx, mid + 12), " ".join(row["tier"]["name"].upper()), font("Bold", 17), color, "lm")
+    text(draw, (tx, mid + 12), " ".join(row["tier"]["name"].upper()), nick_font(18), color, "lm")
     text(draw, (right, mid + 12), f"{fmt(row['xp_total'])} XP", font("SemiBold", 19), MUTED, "rm")
     xp_bar(draw, tx, mid + 32, right - tx, 10, row["share"], color)
     return draw

@@ -1,7 +1,7 @@
 """/ranking cards (server activity: voice time and messages) in the badge style of the level cards."""
 from PIL import Image, ImageDraw
 
-from faceit.last_card import GREEN, GREY, MUTED, TXT, finish, font, text
+from faceit.last_card import GREEN, GREY, MUTED, TXT, finish, font, nick_font, nick_text, text
 from faceit.profile_card import mix
 
 VOICE = (88, 166, 255)
@@ -50,9 +50,9 @@ def _podium(img, draw, column, x, y, width):
         draw.polygon(lc.hexagon(cx, cy + r, mr * 0.86, rotation=0), fill=medal)
         text(draw, (cx, cy + r), str(place), font("Bold", int(mr * 0.95)), lc.BG, "mm")
         name = column["names"].get(uid, "?")
-        nf = fit_font(draw, name, lambda s: font("Bold", s), 28 if place == 1 else 24, slot_w - 16, 14)
+        nf = fit_font(draw, name, nick_font, 28 if place == 1 else 24, slot_w - 16, 14)
         ny = cy + r + mr + 26
-        text(draw, (cx, ny), name, nf, SELF if is_self else TXT, "mm")
+        nick_text(draw, (cx, ny), name, nf, SELF if is_self else TXT)
         text(draw, (cx, ny + 32), column["format"](value), font("Bold", 24 if place == 1 else 20), accent, "mm")
     return y + 300
 
@@ -74,8 +74,8 @@ def _list_row(img, draw, column, place, uid, value, x, y, width, highlight=False
     value_str = column["format"](value)
     vw = draw.textlength(value_str, font=font("Bold", 26))
     name = column["names"].get(uid, "?")
-    nf = fit_font(draw, name, lambda s: font("Bold", s), 26, width - 150 - vw - 40, 14)
-    text(draw, (x + 148, mid - 12), name, nf, SELF if highlight else TXT, "lm")
+    nf = fit_font(draw, name, nick_font, 26, width - 150 - vw - 40, 14)
+    nick_text(draw, (x + 148, mid - 12), name, nf, SELF if highlight else TXT, "l")
     text(draw, (x + width - 22, mid - 12), value_str, font("Bold", 26), TXT, "rm")
     leader = column["data"][0][1] if column["data"] else 0
     lc.xp_bar(draw, x + 148, mid + 16, width - 148 - 22, 8, value / leader if leader else 0, color)
@@ -157,9 +157,8 @@ def render_user(*, name, role_color, avatar, tiles, stamp, reset_label, live=Fal
                                width=4)
         draw.ellipse((cx - lw / 2 + 16, cy + r + 6, cx - lw / 2 + 28, cy + r + 18), fill=lc.BG)
         text(draw, (cx + 10, cy + r + 12), label, font("Bold", 18), lc.BG, "mm")
-    nf = fit_font(draw, name, lambda s: font("Bold", s), 46, width - 160, 22)
-    text(draw, (cx, 405), name, nf, role_color or TXT, "mm")
-    text(draw, (cx, 445), "aktywność od ostatniego resetu", font("Medium", 19), MUTED, "mm")
+    nf = fit_font(draw, name, nick_font, 46, width - 160, 22)
+    nick_text(draw, (cx, 420), name, nf, role_color or TXT)
 
     gap, ty, th = 24, 490, 370
     tw = (width - 80 - gap) / 2

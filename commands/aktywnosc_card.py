@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw
 
 from commands import levels_card as lc
 from commands.ranking_card import fit_font
-from faceit.last_card import GREY, MUTED, TXT, finish, font, text
+from faceit.last_card import GREY, MUTED, TXT, finish, font, nick_font, nick_text, text
 from faceit.profile_card import mix
 
 GREEN = (57, 211, 83)
@@ -64,9 +64,9 @@ def render_activity(*, name, role_color, avatar, stats, color_for_seconds, legen
     lc._hex_avatar(img, avatar, (hx, hy), hr - 10, frame, name)
     draw = ImageDraw.Draw(img)
     lc.rank_title(draw, hx, 330, "Aktywność", accent, size=24, wings=60)
-    nf = fit_font(draw, name, lambda s: font("Bold", s), 44, left_w - 80, 22)
-    text(draw, (hx, 382), name, nf, role_color or TXT, "mm")
-    text(draw, (hx, 420), f"kanały głosowe  ·  {date_range}", font("Medium", 18), MUTED, "mm")
+    nf = fit_font(draw, name, nick_font, 46, left_w - 80, 22)
+    nick_text(draw, (hx, 395), name, nf, role_color or TXT)
+    text(draw, (24, height - 16), f"kanały głosowe  ·  {date_range}", font("Medium", 14), GREY, "ls")
 
     # left: 2x2 tiles; values are split into a big number and a small unit ("43" h "56" min)
     ranks = ranks or {}
@@ -126,8 +126,9 @@ def render_activity(*, name, role_color, avatar, stats, color_for_seconds, legen
             value = seconds.get(day, 0.0)
             color = _rgb(color_for_seconds(value))
             if day == today:
-                draw.polygon(lc.hexagon(cx, cy, cell_r + 6), fill=TXT)
-                draw.polygon(lc.hexagon(cx, cy, cell_r + 3), fill=lc.BG)
+                # today: a thin ring in the cell's own colour, lightly brightened
+                draw.polygon(lc.hexagon(cx, cy, cell_r + 8), fill=mix(color, TXT, 0.25))
+                draw.polygon(lc.hexagon(cx, cy, cell_r + 4), fill=lc.BG)
             draw.polygon(lc.hexagon(cx, cy, cell_r), fill=color)
             bright = sum(color) > 330
             # only the time spent; the day itself is read from the weekday column and the month label
@@ -135,10 +136,10 @@ def render_activity(*, name, role_color, avatar, stats, color_for_seconds, legen
                 # big number, small unit next to it, the pair centred in the hexagon
                 hours = value / 3600
                 number, unit = (f"{hours:.0f}", "h") if hours >= 1 else (f"{value // 60:.0f}", "min")
-                nf, uf = font("Bold", 26), font("SemiBold", 14)
+                nf, uf = font("SemiBold", 20), font("Medium", 12)
                 nw, uw = draw.textlength(number, font=nf), draw.textlength(unit, font=uf)
                 left = cx - (nw + 3 + uw) / 2
-                fg = lc.BG if bright else TXT
+                fg = mix(color, lc.BG if bright else TXT, 0.62)
                 draw.text((left, cy + 9), number, font=nf, fill=fg, anchor="ls")
                 draw.text((left + nw + 3, cy + 9), unit, font=uf, fill=mix(color, fg, 0.7), anchor="ls")
 

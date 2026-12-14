@@ -60,6 +60,13 @@ def text(draw, xy, value, fnt, fill=TXT, anchor="la"):
     draw.text(xy, value, font=fnt, fill=fill, anchor=anchor)
 
 
+def nick_text(draw, xy, value, fnt, fill=TXT, align="m"):
+    """A nick optically centred on y: the middle of the lowercase body (baseline to x-height) sits at y, so
+    descenders and caps do not push the name down the way the font's own "mm" anchor does."""
+    x_height = -draw.textbbox((0, 0), "x", font=fnt, anchor="ls")[1]
+    draw.text((xy[0], xy[1] + x_height / 2), value, font=fnt, fill=fill, anchor=align + "s")
+
+
 def fetch_image(url, timeout=5):
     try:
         response = requests.get(url, timeout=timeout)
