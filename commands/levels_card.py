@@ -27,6 +27,16 @@ def fmt(value):
     return f"{int(value):,}".replace(",", " ")
 
 
+def short(value):
+    """Big XP totals shortened so tiles never overflow: 9 870, 13k, 132,7k, 1,25M (Polish decimal comma)."""
+    value = int(value)
+    if value < 10_000:
+        return fmt(value)
+    if value < 1_000_000:
+        return f"{value / 1000:.1f}".rstrip("0").rstrip(".").replace(".", ",") + "k"
+    return f"{value / 1_000_000:.2f}".rstrip("0").rstrip(".").replace(".", ",") + "M"
+
+
 def glow(img, color, center, radius, alpha=60):
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     cx, cy = center
@@ -195,7 +205,7 @@ def render_profile(*, name, role_color, avatar, level, tier, next_tier, xp_total
     # stats: place, total XP and the sources
     tiles = [("MIEJSCE", f"#{rank}" if rank else "—", MEDALS.get(rank, TXT) if rank else MUTED,
               f"z {total}" if rank else ""),
-             ("XP ŁĄCZNIE", fmt(xp_total), TXT, "")]
+             ("XP ŁĄCZNIE", short(xp_total), TXT, "")]
     tiles += [(label.upper(), value, TXT, "") for label, value, _ in sources]
     tiles = tiles[:5]
     gap, ty, th = 14, 620, 112
@@ -258,7 +268,7 @@ def _leader_row(img, draw, row, x0, y, x1, row_h):
     text(draw, (right, mid - 22), level_text, level_font, TXT, "rm")
     # rank and xp, then a thick bar with the share to the next level
     text(draw, (tx, mid + 12), " ".join(row["tier"]["name"].upper()), nick_font(18), color, "lm")
-    text(draw, (right, mid + 12), f"{fmt(row['xp_total'])} XP", font("SemiBold", 19), MUTED, "rm")
+    text(draw, (right, mid + 12), f"{short(row['xp_total'])} XP", font("SemiBold", 19), MUTED, "rm")
     xp_bar(draw, tx, mid + 32, right - tx, 10, row["share"], color)
     return draw
 
