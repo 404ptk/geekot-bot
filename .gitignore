@@ -86,3 +86,4 @@ faceit/test_analysis.py
 /ignored
 # rendered Faceit cards (faceit/card_cache.py)
 cache/
+/previews/
