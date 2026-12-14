@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageOps
 
 from faceit.last_card import (
+    section_title,
+    result_chip,
     BG, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, ROOT, TRACK, TXT, WIDE_W, YELLOW,
     fetch_image, font, nick_font, text, to_png,
 )
@@ -71,7 +73,6 @@ def draw_tile(img, draw, item, art, x, y, width, min_matches=MIN_MATCHES):
     mask = Image.new("L", (width, TILE_H), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, TILE_H - 1), 14, fill=255)
     img.paste(tile, (x, y), mask)
-    draw.rounded_rectangle((x, y, x + 6, y + TILE_H), 3, fill=color)
 
     name = item["name"]
     text(draw, (x + 27, y + 53), name, nick_font(42), (0, 0, 0), "ls")
@@ -119,7 +120,7 @@ def draw_tile(img, draw, item, art, x, y, width, min_matches=MIN_MATCHES):
         by = y + 133
         if i < len(recent):
             fill = GREEN if recent[i] else RED
-            draw.rounded_rectangle((bx, by, bx + box, by + box), 6, fill=fill)
+            result_chip(draw, (bx, by, bx + box, by + box), fill)
             text(draw, (bx + box / 2, by + box / 2), "W" if recent[i] else "L", font("Bold", 14), TXT, "mm")
         else:
             draw.rounded_rectangle((bx, by, bx + box, by + box), 6, outline=TRACK, width=2)
@@ -131,7 +132,7 @@ def draw_summary(draw, data, x, y, width):
     wins = sum(m["wins"] for m in maps)
     rate = 100 * wins / total if total else 0
     title = f"OSTATNIE {data['last']} GIER" if data.get("last") else "WSZYSTKIE MAPY"
-    text(draw, (x, y), title, font("Bold", 20), MUTED, "lm")
+    section_title(draw, (x, y), title, font("Bold", 20))
     y += 50
     text(draw, (x, y), f"{total}", font("Bold", 54), TXT, "lm")
     tw = draw.textlength(f"{total}", font=font("Bold", 54))
@@ -143,7 +144,7 @@ def draw_summary(draw, data, x, y, width):
 
     # share of games per map
     y += 64
-    text(draw, (x, y), "NAJCZĘŚCIEJ GRANE", font("Bold", 20), MUTED, "lm")
+    section_title(draw, (x, y), "NAJCZĘŚCIEJ GRANE", font("Bold", 20))
     y += 36
     top = maps[:6]
     biggest = top[0]["matches"] if top else 1
@@ -169,11 +170,9 @@ def render_maps(data):
     height = max(28 + rows * (TILE_H + GAP) - GAP + 28, 1000)
     img = Image.new("RGB", (WIDE_W, height), BG)
     draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
 
-    draw.rectangle((0, 6, LEFT_W, height), fill=PANEL)
-    draw_profile_panel(img, draw, data["player"], 0, 6, (LEFT_W, 420))
-    draw.rectangle((0, 426, LEFT_W, 432), fill=ORANGE)
+    draw.rectangle((0, 0, LEFT_W, height), fill=PANEL)
+    draw_profile_panel(img, draw, data["player"], 0, 0, (LEFT_W, 420))
     draw_summary(draw, data, 40, 476, LEFT_W - 80)
     min_matches = data.get("min_matches", MIN_MATCHES)
     if data.get("last"):

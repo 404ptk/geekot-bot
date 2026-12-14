@@ -17,9 +17,9 @@ FLAG_URL = "https://flagcdn.com/w80/{code}.png"
 ROW_H = 58
 TEAM_H = 70 + 46 + ROW_H * 5
 
-BG = (24, 27, 34)
-PANEL = (32, 36, 45)
-PANEL2 = (39, 44, 55)
+BG = (16, 18, 23)
+PANEL = (24, 27, 34)
+PANEL2 = (30, 34, 42)
 TXT = (236, 239, 244)
 MUTED = (150, 158, 172)
 ORANGE = (255, 85, 0)
@@ -43,10 +43,17 @@ def font(weight, size):
 
 
 def nick_font(size):
+    """Nicknames, team and map names: Chakra Petch Bold (squared, esports-like; OFL, images/font/chakra)."""
     key = ("nick", size)
     if key not in _fonts:
-        _fonts[key] = ImageFont.truetype(str(ROOT / "images/font/roboto/Roboto-BlackItalic.ttf"), size)
+        _fonts[key] = ImageFont.truetype(str(ROOT / "images/font/chakra/ChakraPetch-Bold.ttf"), size)
     return _fonts[key]
+
+
+def fit_nick(draw, value, size, max_width, min_size=28):
+    while size > min_size and draw.textlength(value, font=nick_font(size)) > max_width:
+        size -= 2
+    return nick_font(size)
 
 
 def text(draw, xy, value, fnt, fill=TXT, anchor="la"):
@@ -165,6 +172,37 @@ def paste_level_badge(img, level, xy, size, box):
 def mix(base, color, amount):
     return tuple(int(b + (c - b) * amount) for b, c in zip(base, color))
 
+
+
+def _hex_points(cx, cy, r, rotation=30):
+    import math
+    return [(cx + r * math.cos(math.radians(60 * i + rotation)), cy + r * math.sin(math.radians(60 * i + rotation)))
+            for i in range(6)]
+
+
+def result_chip(draw, box, fill):
+    """W/L marker: a small flat hexagon in the box (x0, y0, x1, y1) instead of the old rounded square."""
+    x0, y0, x1, y1 = box
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    draw.polygon(_hex_points(cx, cy, (y1 - y0) / 2 * 1.08), fill=fill)  # pointy top: narrower, keeps gaps
+
+
+def level_hex(level, size):
+    """Faceit level icon for table rows: the real Faceit level art (kept as a name for the callers)."""
+    return level_icon(level, size)
+
+
+def section_title(draw, xy, label, fnt, anchor="lm"):
+    """Section heading in the badge style: a small orange diamond, then the label with wider letter spacing."""
+    x, y = xy
+    if anchor != "lm":  # top-anchored callers: move to the vertical middle of the text
+        y += (fnt.getbbox("A")[3]) / 2
+    d = fnt.size * 0.22
+    draw.polygon([(x + d, y - d), (x + 2 * d, y), (x + d, y + d), (x, y)], fill=ORANGE)
+    cx = x + 2 * d + fnt.size * 0.55
+    for ch in label:
+        text(draw, (cx, y), ch, fnt, MUTED, "lm")
+        cx += draw.textlength(ch, font=fnt) + fnt.size * 0.14
 
 def paste(img, icon, xy):
     if icon is not None:
@@ -300,27 +338,8 @@ def player_metrics(stats):
 
 
 def draw_player_panel(img, draw, player, x, y, size):
-    width, height = size
-    img.paste(avatar_panel(fetch_image(player["avatar"]) if player.get("avatar") else None,
-                           player["nickname"], size), (x, y))
-    corner_level_glow(img, player["level"], (x, y, x + width, y + height))
-    paste_level_badge(img, player["level"], (x + 22, y + 16), 64, (x, y, x + width, y + height))
-    nick = player["nickname"]
-    size = 60
-    while size > 28 and draw.textlength(nick, font=nick_font(size)) > width - 48:
-        size -= 2
-    nick_y = y + height - 64
-    text(draw, (x + 27, nick_y + 3), nick, nick_font(size), (0, 0, 0), "ls")  # soft shadow
-    text(draw, (x + 24, nick_y), nick, nick_font(size), TXT, "ls")
-
-    info_y = y + height - 30  # vertical centre of the flag + ELO row
-    flag = get_flag(player.get("country"))
-    info_x = x + 26
-    if flag is not None:
-        flag = flag.resize((36, int(36 * flag.height / flag.width)), Image.LANCZOS)
-        paste(img, flag, (info_x, info_y - flag.height // 2))
-        info_x += 48
-    text(draw, (info_x, info_y), f"{player['elo']} ELO", font("SemiBold", 24), MUTED, "lm")
+    from faceit.profile_card import draw_profile_panel  # local: profile_card imports this module
+    draw_profile_panel(img, draw, player, x, y, size)
 
 
 def draw_side_stat(draw, sx, cy, label, value, position, width=130):
@@ -365,7 +384,7 @@ def draw_mmr_panel(draw, mmr, x, y, width):
     cx = x + width // 2
     diff = mmr["team"] - mmr["enemy"]
     diff_color = GREEN if diff > 0 else RED if diff < 0 else MUTED
-    text(draw, (x, y + 12), "MMR DRUŻYN", font("Bold", 20), MUTED, "lm")
+    section_title(draw, (x, y + 12), "MMR DRUŻYN", font("Bold", 20))
     text(draw, (cx, y + 12), f"{diff:+d}" if diff else "równo", font("Bold", 24), diff_color, "mm")
     y += 50
     text(draw, (cx - 34, y), str(mmr["team"]), font("Bold", 40), ORANGE, "rm")
@@ -412,7 +431,6 @@ def draw_match_strip(img, draw, match, x, y, width):
     score_x = x + 296
     half_x = score_x + draw.textlength(score, font=font("Bold", 34)) + 14
     date_font = fit_text(draw, match["date"], "Medium", 28, width - 640, 18) if match.get("date") else None
-    draw.rounded_rectangle((x, y, x + 10, y + 76), 5, fill=result_color)
     text(draw, (x + 35, y + 41), name, nick_font(40), (0, 0, 0), "lm")
     text(draw, (x + 32, y + 38), name, nick_font(40), TXT, "lm")
     draw_result_icon(draw, x + 266, y + 38, match["won"], result_color)
@@ -446,7 +464,6 @@ def draw_team(img, draw, team, index, x, y, width):
     mask = Image.new("L", (width, glow_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, glow_h + 20), 14, fill=255)
     img.paste(glow, (x, y), mask)
-    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=team_color)
     name_size = 36
     while name_size > 24 and draw.textlength(team["name"], font=nick_font(name_size)) > width - 48:
         name_size -= 2
@@ -459,10 +476,9 @@ def draw_team(img, draw, team, index, x, y, width):
         mid = top + ROW_H // 2
         if row["is_target"]:
             draw.rectangle((x, top, x + width, top + ROW_H), fill=(70, 42, 25))
-            draw.rectangle((x, top, x + 6, top + ROW_H), fill=ORANGE)
         elif i % 2:
             draw.rectangle((x, top, x + width, top + ROW_H), fill=PANEL2)
-        paste(img, level_icon(row["level"], 40), (x + 20, top + 9))
+        paste(img, level_hex(row["level"], 42), (x + 19, top + 8))
         row_flag = get_flag(row.get("country"))
         if row_flag is not None:
             row_flag = row_flag.resize((36, int(36 * row_flag.height / row_flag.width)), Image.LANCZOS)
@@ -493,7 +509,7 @@ def draw_team(img, draw, team, index, x, y, width):
 
 def draw_chips(draw, extra, x, y, width, title=True):
     if title:
-        text(draw, (x + 8, y + 4), "STATYSTYKI MECZU", font("Bold", 24), MUTED)
+        section_title(draw, (x + 8, y + 4), "STATYSTYKI MECZU", font("Bold", 24), "la")
         y += 46
     cx_, cy_ = x, y
     for label, value in extra:
@@ -524,10 +540,7 @@ def atmosphere(size, accent, rising=True, seed=5):
 
     width, height = size
     bg = Image.new("RGBA", size, BG + (255,))
-    bg.alpha_composite(glow(size, (LEFT_W + (width - LEFT_W) // 2, 0), 760, accent, 0.1))
-    bg.alpha_composite(glow(size, (width, height), 640, ORANGE, 0.12))
-    hex_grid(bg, (255, 255, 255), 10)
-    particles(bg, (LEFT_W + 20, 40, width - 20, height - 20), accent, up=rising, count=60, seed=seed)
+    bg.alpha_composite(glow(size, (LEFT_W + (width - LEFT_W) // 2, 0), 700, accent, 0.06))
     return bg.convert("RGB")
 
 
@@ -537,7 +550,7 @@ def finish(img, accent=None, hotspot=None):
     from faceit.level_card import glow, hex_grid, noise
 
     out = img.convert("RGBA")
-    if accent is not None:
+    if False:  # the translucent hex-grid look is gone with the badge restyle
         size = out.size
         layer = Image.new("RGBA", size, (0, 0, 0, 0))
         layer.alpha_composite(glow(size, (LEFT_W + (size[0] - LEFT_W) // 2, size[1] // 2), 900, accent, 0.09))
@@ -559,11 +572,10 @@ def render_card(data):
     accent = GREEN if won is True else RED if won is False else CT_COL
     img = atmosphere((WIDE_W, 1400), accent, rising=won is not False)
     draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
 
     # left column: player, rating, bars
-    draw.rectangle((0, 6, LEFT_W, 1400), fill=PANEL)
-    draw_player_panel(img, draw, data["player"], 0, 6, (LEFT_W, 380))
+    draw.rectangle((0, 0, LEFT_W, 1400), fill=PANEL)
+    draw_player_panel(img, draw, data["player"], 0, 0, (LEFT_W, 380))
     y = draw_rating(draw, LEFT_W // 2, 390, rating, sides, side_offset=218)
     left_bottom = draw_bars(draw, bars, 40, y + 20, LEFT_W - 80, columns=2, gap=60, row_h=128)
     left_bottom = draw_mmr_panel(draw, data["match"].get("mmr"), 40, left_bottom + 6, LEFT_W - 80) + 28

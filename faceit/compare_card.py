@@ -2,6 +2,8 @@
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (
+    section_title,
+    result_chip,
     BG, CT_COL, GREEN, GREY, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, YELLOW,
     draw_rating, font, nick_font, player_metrics, text, to_png,
 )
@@ -50,9 +52,8 @@ def metrics(profile):
 
 def draw_side(img, draw, profile, x, width, color):
     """Player column: photo panel with nick / ELO / rankings, rating gauge and recent form."""
-    draw.rectangle((x, 6, x + width, img.height), fill=PANEL)
-    draw_profile_panel(img, draw, profile["player"], x, 6, (width, 420))
-    draw.rectangle((x, 420, x + width, 426), fill=color)
+    draw.rectangle((x, 0, x + width, img.height), fill=PANEL)
+    draw_profile_panel(img, draw, profile["player"], x, 0, (width, 420))
     rating = player_metrics(profile["totals"])[0]
     y = draw_rating(draw, x + width // 2, 446, rating, [])
     text(draw, (x + width // 2, y - 6), f"średnio z {profile['summary']['games']} gier", font("Medium", 17),
@@ -62,7 +63,7 @@ def draw_side(img, draw, profile, x, width, color):
     wins = sum(1 for r in profile["summary"]["results"] if r is True)
     games = len(profile["summary"]["results"])
     y += 54
-    text(draw, (x + 30, y), "FORMA", font("Bold", 20), MUTED, "lm")
+    section_title(draw, (x + 30, y), "FORMA", font("Bold", 20))
     text(draw, (x + width - 30, y), f"{wins}W · {games - wins}L", font("Bold", 22), TXT, "rm")
     box, gap = 38, 7
     sx = x + (width - (10 * box + 9 * gap)) // 2
@@ -70,7 +71,7 @@ def draw_side(img, draw, profile, x, width, color):
     for i, result in enumerate(results):
         bx = sx + i * (box + gap)
         fill = GREEN if result is True else RED if result is False else GREY
-        draw.rounded_rectangle((bx, y, bx + box, y + box), 8, fill=fill)
+        result_chip(draw, (bx, y, bx + box, y + box), fill)
         text(draw, (bx + box // 2, y + box // 2), "W" if result is True else "L" if result is False else "?",
              font("Bold", 18), TXT, "mm")
     text(draw, (sx, y + box + 12), "najnowszy", font("Medium", 16), MUTED, "la")
@@ -152,8 +153,7 @@ def draw_shared(draw, data, x, y, width):
     together = data["together"]
     height = 250 if together else 130
     draw.rounded_rectangle((x, y, x + width, y + height), 14, fill=PANEL)
-    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=GREEN)
-    text(draw, (x + 24, y + 38), "RAZEM W DRUŻYNIE", font("Bold", 21), MUTED, "lm")
+    section_title(draw, (x + 24, y + 38), "RAZEM W DRUŻYNIE", font("Bold", 21))
     if not together:
         text(draw, (x + width // 2, y + 86), f"brak wspólnych gier w ostatnich {data['history']} meczach",
              font("Medium", 24), MUTED, "mm")
@@ -173,7 +173,7 @@ def draw_shared(draw, data, x, y, width):
     text(draw, (x + width - 24, y + 38), "forma razem", font("SemiBold", 17), MUTED, "rm")
     for i, won in enumerate(recent):
         bx = rx + i * (box + gap)
-        draw.rounded_rectangle((bx, y + 82, bx + box, y + 82 + box), 6, fill=GREEN if won else RED)
+        result_chip(draw, (bx, y + 82, bx + box, y + 82 + box), GREEN if won else RED)
         text(draw, (bx + box / 2, y + 82 + box / 2), "W" if won else "L", font("Bold", 14), TXT, "mm")
 
     # both players in those games
@@ -199,7 +199,6 @@ def render_compare(data):
     """Returns PNG bytes; see collect_compare_data in faceit/porownaj.py for the data shape."""
     img = Image.new("RGB", (W, 1500), BG)
     draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, W, 6), fill=ORANGE)
     draw_side(img, draw, data["a"], 0, SIDE_W, COLORS[0])
     draw_side(img, draw, data["b"], W - SIDE_W, SIDE_W, COLORS[1])
 

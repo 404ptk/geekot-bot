@@ -4,6 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (
+    section_title,
+    level_hex, result_chip,
     BG, CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W, YELLOW,
     atmosphere, fetch_image, finish, font, level_icon, nick_font, paste, text,
 )
@@ -26,13 +28,12 @@ def kd_color(kd):
 
 def draw_split(draw, data, x, y, width):
     """Solo vs with the squad: games and win rate side by side."""
-    text(draw, (x, y), "SOLO  VS  Z EKIPĄ", font("Bold", 20), MUTED, "lm")
+    section_title(draw, (x, y), "SOLO  VS  Z EKIPĄ", font("Bold", 20))
     y += 30
     half = (width - 20) // 2
     for i, (label, bucket, accent) in enumerate((("SOLO", data["solo"], GREY), ("Z EKIPĄ", data["premade"], ORANGE))):
         bx = x + i * (half + 20)
         draw.rounded_rectangle((bx, y, bx + half, y + 150), 12, fill=PANEL2)
-        draw.rounded_rectangle((bx, y, bx + 6, y + 150), 3, fill=accent)
         games, wins = bucket["games"], bucket["wins"]
         rate = 100 * wins / games if games else None
         text(draw, (bx + 26, y + 32), label, font("Bold", 20), TXT, "lm")
@@ -44,7 +45,6 @@ def draw_split(draw, data, x, y, width):
 
 def draw_duo_badge(img, draw, duo, avatar, label, color, x, y, width):
     draw.rounded_rectangle((x, y, x + width, y + 96), 12, fill=mix(PANEL, color, 0.14))
-    draw.rounded_rectangle((x, y, x + 6, y + 96), 3, fill=color)
     paste(img, avatar, (x + 22, y + 16))
     text(draw, (x + 102, y + 30), label, font("Bold", 17), color, "lm")
     text(draw, (x + 102, y + 64), duo["nick"], nick_font(32), TXT, "lm")
@@ -57,7 +57,6 @@ def draw_table(img, draw, data, avatars, x, y, width):
     duos, min_games = data["duos"], data["min_games"]
     height = HEAD_H + ROW_H * max(1, len(duos)) + 10
     draw.rounded_rectangle((x, y, x + width, y + height), 14, fill=PANEL)
-    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=CT_COL)
     columns = [("GRY", 460), ("W / L", 575), ("WINRATE", 705), ("TWÓJ K/D", 845), ("JEGO K/D", 970)]
     text(draw, (x + 110, y + 40), "PARTNER", font("SemiBold", 19), MUTED, "lm")
     for label, off in columns:
@@ -75,17 +74,15 @@ def draw_table(img, draw, data, avatars, x, y, width):
             draw.rectangle((x, top, x + width, top + ROW_H), fill=PANEL2)
         color = rate_color(duo["winrate"], duo["games"], min_games)
         badge = duo.get("badge")
-        if badge:
-            bcolor = GREEN if badge == "best" else RED
-            draw.rectangle((x, top, x + 6, top + ROW_H), fill=bcolor)
         paste(img, avatars.get(duo["nick"]), (x + 26, mid - 32))
-        paste(img, level_icon(duo.get("level"), 30) if duo.get("level") else None, (x + 70, mid + 4))
+        paste(img, level_hex(duo.get("level"), 32) if duo.get("level") else None, (x + 70, mid + 4))
         text(draw, (x + 110, mid - 12), duo["nick"], nick_font(36), TXT, "lm")
         sub = f"{duo['elo']} ELO" if duo.get("elo") else ""
         if duo["games"] < min_games:
             sub += ("  ·  " if sub else "") + "mało gier"
         text(draw, (x + 110, mid + 24), sub, font("Medium", 19), MUTED, "lm")
         if badge:
+            bcolor = GREEN if badge == "best" else RED
             # badge on the second line, after the ELO, so long nicks never reach the GRY column
             label = "NAJLEPSZY" if badge == "best" else "NAJGORSZY"
             sw = draw.textlength(sub, font=font("Medium", 19)) if sub else 0
@@ -111,8 +108,7 @@ def draw_table(img, draw, data, avatars, x, y, width):
         for j in range(5):
             fx = rx + j * (box + gap)
             if j < len(recent):
-                draw.rounded_rectangle((fx, mid - box // 2, fx + box, mid + box // 2), 5,
-                                       fill=GREEN if recent[j] else RED)
+                result_chip(draw, (fx, mid - box // 2, fx + box, mid + box // 2), GREEN if recent[j] else RED)
                 text(draw, (fx + box / 2, mid), "W" if recent[j] else "L", font("Bold", 13), TXT, "mm")
             else:
                 draw.rounded_rectangle((fx, mid - box // 2, fx + box, mid + box // 2), 5, outline=TRACK, width=2)
@@ -130,16 +126,14 @@ def render_duo(data):
     accent = CT_COL
     img = atmosphere((WIDE_W, 2000), accent, seed=13)
     draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
 
-    draw.rectangle((0, 6, LEFT_W, 2000), fill=PANEL)
-    draw_profile_panel(img, draw, data["player"], 0, 6, (LEFT_W, 420))
-    draw.rectangle((0, 426, LEFT_W, 432), fill=ORANGE)
+    draw.rectangle((0, 0, LEFT_W, 2000), fill=PANEL)
+    draw_profile_panel(img, draw, data["player"], 0, 0, (LEFT_W, 420))
     y = draw_split(draw, data, 40, 470, LEFT_W - 80) + 40
     best = next((d for d in duos if d.get("badge") == "best"), None)
     worst = next((d for d in duos if d.get("badge") == "worst"), None)
     if best or worst:
-        text(draw, (40, y), "DUETY", font("Bold", 20), MUTED, "lm")
+        section_title(draw, (40, y), "DUETY", font("Bold", 20))
         y += 26
         for duo, label, color in ((best, "NAJLEPSZY DUET", GREEN), (worst, "NAJGORSZY DUET", RED)):
             if duo:

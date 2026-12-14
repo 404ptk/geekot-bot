@@ -158,7 +158,10 @@ def collect_discordfaceit_player_stats():
 def _circle_crop(img: Image.Image, size: int) -> Image.Image:
     img = img.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
     mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size, size), fill=255)
+    from faceit.last_card import _hex_points  # hexagon, like the avatars on the other cards
+    big = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(big).polygon(_hex_points(size * 2, size * 2, size * 2), fill=255)
+    mask = big.resize((size, size), Image.Resampling.LANCZOS)
     out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     out.paste(img, (0, 0))
     out.putalpha(mask)
@@ -213,7 +216,7 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
     """Render FACEIT LIVE ranking in the same style as /last, /faceit and the weekly summary."""
     import faceit_utils as fu
     from faceit.last_card import (BG, CT_COL, GREEN, GREY, MUTED, ORANGE, PANEL, PANEL2, RED, TXT,
-                                  font, level_icon, nick_font, paste, text, to_png)
+                                  font, level_hex, nick_font, paste, result_chip, text, to_png)
     from faceit.weekly_card import FACEIT_LOGO, draw_icon, mix
 
     if player_stats is None:
@@ -238,17 +241,14 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
 
     # header: a full-width band at the very top (it is the header, not a panel under one)
     inner = width - 2 * pad
-    band = Image.new("RGB", (width, header_h), PANEL)
+    # faint Faceit logo behind the title, then the spaced title
     if FACEIT_LOGO.exists():
         logo = Image.open(FACEIT_LOGO).convert("RGBA").resize((220, 220), Image.LANCZOS)
         logo.putalpha(logo.getchannel("A").point(lambda v: int(v * 0.13)))
-        band.paste(logo, (pad + 330, -46), logo)
-    img.paste(band, (0, 0))
-    draw.rectangle((0, 0, width, 6), fill=ORANGE)
-    title_font = nick_font(48)
-    text(draw, (pad + 24, 66), "FACEIT ", title_font, TXT, "ls")
-    text(draw, (pad + 24 + draw.textlength("FACEIT ", font=title_font), 66), "LIVE", title_font, ORANGE, "ls")
-    text(draw, (pad + 24, 94), f"{len(rows)} graczy  ·  ranking według ELO", font("Medium", 22), MUTED, "lm")
+        img.paste(logo, (pad + 600, -46), logo)
+    from PIL import ImageFont
+    title_font = ImageFont.truetype(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "images/font/roboto/Roboto-BlackItalic.ttf"), 64)
+    text(draw, (pad + 24, 70), "FACEIT LIVE", title_font, TXT, "lm")
     right = pad + inner - 24
     text(draw, (right, 50), warsaw_now.strftime("%H:%M"), font("Bold", 40), TXT, "rm")
     text(draw, (right, 90), "odświeżanie co 5 min", font("Medium", 20), MUTED, "rm")
@@ -259,7 +259,6 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
     # table
     x, y, w = pad, table_top, inner
     draw.rounded_rectangle((x, y, x + w, y + table_h), 14, fill=PANEL)
-    draw.rounded_rectangle((x, y, x + w, y + 6), 3, fill=CT_COL)
     col_rank, col_player, col_level, col_elo, col_today = x + 44, x + 88, x + 600, x + 750, x + 885
     box, gap = 44, 8
     form_x = x + 965
@@ -279,8 +278,6 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
         if i % 2:
             draw.rectangle((x, top, x + w, top + LIVE_ROW_H), fill=PANEL2)
         place_color = {0: GOLD, 1: SILVER, 2: BRONZE}.get(i)
-        if place_color:
-            draw.rectangle((x, top, x + 4, top + LIVE_ROW_H), fill=mix(PANEL, place_color, 0.7))
         text(draw, (col_rank, mid), str(i + 1), font("Bold", 40), place_color or MUTED, "mm")
 
         paste(img, _get_player_avatar(player, 80), (col_player, mid - 40))
@@ -290,7 +287,7 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
             size -= 2
         text(draw, (col_player + 96, mid), nick, nick_font(size), place_color or TXT, "lm")
 
-        paste(img, level_icon(int(player.get("level") or 0), 84), (col_level - 42, mid - 42))
+        paste(img, level_hex(int(player.get("level") or 0), 84), (col_level - 42, mid - 42))
         text(draw, (col_elo, mid), str(player.get("elo") or 0), font("Bold", 46), TXT, "mm")
 
         start = daily_map.get(str(player.get("tracked_nickname") or "").lower())
@@ -304,7 +301,7 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
         for j, outcome in enumerate(outcomes):
             bx = form_x + j * (box + gap)
             fill = GREEN if outcome == "W" else RED if outcome == "L" else GREY
-            draw.rounded_rectangle((bx, mid - box // 2, bx + box, mid + box // 2), 8, fill=fill)
+            result_chip(draw, (bx, mid - box // 2, bx + box, mid + box // 2), fill)
             text(draw, (bx + box // 2, mid), outcome if outcome in ("W", "L") else "?", font("Bold", 22), TXT, "mm")
 
         count, kind = _streak(outcomes)

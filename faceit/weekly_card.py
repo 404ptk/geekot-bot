@@ -1,10 +1,12 @@
 """Renders the weekly Faceit summary (tygodniówka) as one image, in the /last and /faceit style."""
+import math
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
 from faceit.last_card import (
+    level_hex,
     BG, CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W, YELLOW,
     fetch_image, fit_text, font, level_icon, nick_font, paste, position_for, grade, text, to_png,
 )
@@ -24,8 +26,12 @@ def circle_avatar(image, size):
     if image is None:
         return None
     image = ImageOps.fit(image.convert("RGBA"), (size, size), Image.LANCZOS)
-    mask = Image.new("L", (size * 4, size * 4), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size * 4, size * 4), fill=255)
+    # hexagon (pointy top), the avatar shape of the badge-style cards; the name is kept for the callers
+    n = size * 4
+    r = n / 2
+    points = [(r + r * math.cos(math.radians(60 * i + 30)), r + r * math.sin(math.radians(60 * i + 30))) for i in range(6)]
+    mask = Image.new("L", (n, n), 0)
+    ImageDraw.Draw(mask).polygon(points, fill=255)
     image.putalpha(mask.resize((size, size), Image.LANCZOS))
     return image
 
@@ -87,7 +93,6 @@ def draw_header(img, draw, data, x, y, width):
     mask = Image.new("L", (width, height), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), 14, fill=255)
     img.paste(panel, (x, y), mask)
-    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=ORANGE)
     title_font = nick_font(44)
     while draw.textlength("PODSUMOWANIE TYGODNIA", font=title_font) > width - 48 and title_font.size > 28:
         title_font = nick_font(title_font.size - 2)
@@ -145,7 +150,6 @@ def draw_players(img, draw, players, avatars, x, y, width):
                ("CLUTCH", col(1200), "ma"), ("KILLE", col(1005), "ma"), ("KPR", col(905), "ma")]
     height = 64 + ROW_H * len(players) + 10
     draw.rounded_rectangle((x, y, x + width, y + height), 14, fill=PANEL)
-    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=CT_COL)
     text(draw, (x + 100, y + 40), "GRACZ", font("SemiBold", 19), MUTED, "lm")
     for label, cx, anchor in columns:
         text(draw, (cx, y + 40), label, font("SemiBold", 19), MUTED, "mm")
@@ -155,7 +159,7 @@ def draw_players(img, draw, players, avatars, x, y, width):
         if i % 2:
             draw.rectangle((x, top, x + width, top + ROW_H), fill=PANEL2)
         paste(img, avatars.get(p["nick"]), (x + 22, mid - 32))
-        badge = level_icon(p["level"], 30) if p.get("level") else None
+        badge = level_hex(p["level"], 32) if p.get("level") else None
         paste(img, badge, (x + 66, mid + 4))
         size = 36
         while size > 22 and draw.textlength(p["nick"], font=nick_font(size)) > 340:
@@ -272,7 +276,6 @@ def render_empty_week(data):
     left_w = LEFT_W - 56
     rgb = img.convert("RGB")
     draw = ImageDraw.Draw(rgb)
-    draw.rectangle((0, 0, width, 6), fill=ORANGE)
     y = draw_header(rgb, draw, data, 28, 28, left_w) + 40
     text(draw, (28, y + 30), "CISZA NA", nick_font(58), TXT, "lm")
     text(draw, (28, y + 92), "SERWERACH", nick_font(58), CT_COL, "lm")
@@ -325,7 +328,6 @@ def render_weekly(data):
     particles(bg, (20, 40, WIDE_W - 20, bottom - 20), ORANGE, up=True, count=70, seed=5)
     img = bg.convert("RGB")
     draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
     draw_header(img, draw, data, 28, 28, left_w)
     draw_awards(img, draw, data["awards"], 28, y0, left_w)
     draw_players(img, draw, players, avatars, LEFT_W, 28, WIDE_W - LEFT_W - 28)

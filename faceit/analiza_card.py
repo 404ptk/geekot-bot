@@ -32,7 +32,6 @@ def draw_fact(img, draw, item, x, y, width):
     mask = Image.new("L", (width, TILE_H), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, TILE_H - 1), 14, fill=255)
     img.paste(card, (x, y), mask)
-    draw.rounded_rectangle((x, y, x + 6, y + TILE_H), 3, fill=color)
 
     draw.ellipse((x + 26, y + 24, x + 86, y + 84), fill=mix(PANEL, color, 0.25))
     paste(img, draw_icon(item["icon"], 34, color), (x + 39, y + 37))
@@ -72,11 +71,9 @@ def render_analysis(data):
     height = max(28 + rows * (TILE_H + GAP) - GAP + 28, 760)
     img = atmosphere((WIDE_W, height), CT_COL, seed=21)
     draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
 
-    draw.rectangle((0, 6, LEFT_W, height), fill=PANEL)
-    draw_profile_panel(img, draw, data["player"], 0, 6, (LEFT_W, 420))
-    draw.rectangle((0, 426, LEFT_W, 432), fill=ORANGE)
+    draw.rectangle((0, 0, LEFT_W, height), fill=PANEL)
+    draw_profile_panel(img, draw, data["player"], 0, 0, (LEFT_W, 420))
     bottom = draw_summary(draw, data, 40, 478, LEFT_W - 80)
 
     rx = LEFT_W + 28

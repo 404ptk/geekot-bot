@@ -5,6 +5,7 @@ from datetime import datetime
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (
+    level_hex, result_chip,
     CT_COL, GREEN, GREY, LEVEL_COLORS, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W,
     atmosphere, fetch_image, finish, font, get_flag, level_icon, nick_font, paste, text,
 )
@@ -27,10 +28,12 @@ def change_color(value):
 
 
 def draw_header(draw, players, x, y, width):
-    text(draw, (x, y + 40), "RANKING", nick_font(60), TXT, "lm")
-    text(draw, (x + draw.textlength("RANKING ", font=nick_font(60)), y + 40), "FACEIT", nick_font(60), ORANGE, "lm")
-    text(draw, (x, y + 92), f"{len(players)} graczy z Discorda  ·  stan na {datetime.now():%d.%m.%Y %H:%M}",
-         font("Medium", 22), MUTED, "lm")
+    # spaced title with a diamond, like the server ranking cards
+    title = " ".join("RANKING FACEIT")
+    title_font = font("Bold", 44)
+    draw.polygon([(x, y + 40), (x + 9, y + 31), (x + 18, y + 40), (x + 9, y + 49)], fill=ORANGE)
+    text(draw, (x + 34, y + 40), title, title_font, TXT, "lm")
+    text(draw, (x + 34, y + 92), f"{len(players)} graczy z Discorda", font("Medium", 22), MUTED, "lm")
     if not players:
         return y + 130
     avg = sum(p["elo"] for p in players) / len(players)
@@ -50,7 +53,6 @@ def draw_header(draw, players, x, y, width):
         cw = int(max(vw, lw) + 44)
         cx -= cw
         draw.rounded_rectangle((cx, y + 14, cx + cw, y + 104), 14, fill=PANEL2)
-        draw.rounded_rectangle((cx, y + 14, cx + 5, y + 104), 2, fill=color if color != TXT else ORANGE)
         text(draw, (cx + 22, y + 42), label, font("SemiBold", 16), MUTED, "lm")
         text(draw, (cx + 22, y + 76), value, font("Bold", 28), color, "lm")
         cx -= 14
@@ -60,7 +62,6 @@ def draw_header(draw, players, x, y, width):
 def draw_table(img, draw, players, avatars, x, y, width):
     height = 60 + ROW_H * max(1, len(players)) + 10
     draw.rounded_rectangle((x, y, x + width, y + height), 16, fill=PANEL)
-    draw.rounded_rectangle((x, y, x + width, y + 6), 3, fill=ORANGE)
     head = font("SemiBold", 19)
     text(draw, (x + 260, y + 36), "GRACZ", head, MUTED, "lm")
     for label, col in (("ELO", COL_ELO), ("OD OSTATNIO", COL_CHANGE), ("DZIŚ", COL_TODAY), ("FORMA", COL_FORM)):
@@ -76,8 +77,6 @@ def draw_table(img, draw, players, avatars, x, y, width):
         medal = MEDALS.get(i)
         if i % 2:
             draw.rectangle((x, top, x + width, top + ROW_H), fill=PANEL2)
-        if medal:
-            draw.rectangle((x, top, x + 6, top + ROW_H), fill=medal)
 
         # position and movement since the previous call
         text(draw, (x + 56, mid - 6), f"#{i + 1}", nick_font(40), medal or TXT, "mm")
@@ -90,7 +89,7 @@ def draw_table(img, draw, players, avatars, x, y, width):
 
         # avatar with level badge, nick and flag
         paste(img, avatars.get(p["nickname"]), (x + 118, mid - 38))
-        badge = level_icon(p["level"], 36) if p["level"] else None
+        badge = level_hex(p["level"], 38) if p["level"] else None
         paste(img, badge, (x + 170, mid + 6))
         nick = p["nickname"]
         size = 42
@@ -137,7 +136,7 @@ def draw_table(img, draw, players, avatars, x, y, width):
             bx = fx + j * (box + gap_px)
             if j < len(p["form"]):
                 won = p["form"][j]
-                draw.rounded_rectangle((bx, mid - box / 2, bx + box, mid + box / 2), 9, fill=GREEN if won else RED)
+                result_chip(draw, (bx, mid - box / 2, bx + box, mid + box / 2), GREEN if won else RED)
                 text(draw, (bx + box / 2, mid), "W" if won else "L", font("Bold", 22), TXT, "mm")
             else:
                 draw.rounded_rectangle((bx, mid - box / 2, bx + box, mid + box / 2), 9, outline=TRACK, width=2)
@@ -154,7 +153,6 @@ def render_team_ranking(players):
     height = 28 + 130 + 60 + ROW_H * max(1, len(players)) + 10 + 70
     img = atmosphere((WIDE_W, height), ORANGE, seed=51)
     draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, WIDE_W, 6), fill=ORANGE)
     x, width = 40, WIDE_W - 80
     y = draw_header(draw, players, x, 28, width)
     draw_table(img, draw, players, avatars, x, y, width)
