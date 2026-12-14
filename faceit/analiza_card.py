@@ -55,8 +55,8 @@ def draw_summary(draw, data, x, y, width):
     y += 54
     rate = data["winrate"]
     blocks = [("WINRATE", f"{rate:.0f}%", GREEN if rate >= 52 else RED if rate < 48 else YELLOW),
-              ("MECZE", str(data["games"]), TXT), ("GODZIN", f"{data['hours']:.0f}", TXT)]
-    bw = (width - 2 * 14) // 3
+              ("MECZE", str(data["games"]), TXT)]
+    bw = (width - (len(blocks) - 1) * 14) // len(blocks)
     for i, (label, value, color) in enumerate(blocks):
         bx = x + i * (bw + 14)
         draw.rounded_rectangle((bx, y, bx + bw, y + 104), 12, fill=PANEL2)
@@ -78,7 +78,6 @@ def render_analysis(data):
     draw_profile_panel(img, draw, data["player"], 0, 6, (LEFT_W, 420))
     draw.rectangle((0, 426, LEFT_W, 432), fill=ORANGE)
     bottom = draw_summary(draw, data, 40, 478, LEFT_W - 80)
-    text(draw, (LEFT_W // 2, bottom + 46), "MAX 1 GENEROWANIE NA DZIEŃ", font("Bold", 22), MUTED, "mm")
 
     rx = LEFT_W + 28
     tile_w = (WIDE_W - rx - 28 - GAP) // 2
