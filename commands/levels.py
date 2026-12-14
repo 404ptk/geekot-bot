@@ -9,10 +9,8 @@ import logging
 import random
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
-from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
@@ -46,7 +44,6 @@ _pending_levelups: list[tuple[int, int, int]] = []   # (user_id, old_level, new_
 _last_message_xp: dict[int, float] = {}
 CLIENT_REF: Optional[discord.Client] = None
 GUILD_ID: Optional[int] = None
-TZ = ZoneInfo("Europe/Warsaw")
 
 
 # --- curve ---------------------------------------------------------------------------------------------------
@@ -180,7 +177,9 @@ def _open_avatar(raw: Optional[bytes]):
 
 
 def _stamp() -> str:
-    return "stan na " + datetime.now(TZ).strftime("%d.%m.%Y · %H:%M")
+    """Small print on the /level and /toplvl cards: levels reset together with /ranking."""
+    from commands.fun import ranking_reset_label
+    return ranking_reset_label()
 
 
 def build_levelup_image(name: str, avatar_raw: Optional[bytes], old_level: int, new_level: int, xp: float) -> io.BytesIO:

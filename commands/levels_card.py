@@ -129,6 +129,12 @@ def level_medal(draw, cx, cy, level, color, r=54):
         text(draw, (cx, cy + r * 0.37), "LVL", font("Bold", max(9, int(r * 0.22))), color, "mm")
 
 
+def corner_note(draw, width, height, note):
+    """The date of the last reset in small print in the bottom-right corner."""
+    if note:
+        text(draw, (width - 24, height - 16), note, font("Medium", 14), GREY, "rs")
+
+
 def rank_title(draw, cx, cy, name, color, size=34, wings=86):
     """Spaced rank name between two thin lines with diamonds."""
     title = " ".join(name.upper())
@@ -173,7 +179,6 @@ def render_profile(*, name, role_color, avatar, level, tier, next_tier, xp_total
     draw = ImageDraw.Draw(img)
     cx = width // 2
     text(draw, (40, 44), "POZIOM KONTA", font("Bold", 20), MUTED, "lm")
-    text(draw, (width - 40, 44), stamp, font("SemiBold", 18), MUTED, "rm")
 
     draw = emblem(img, avatar, name, level, tier, (cx, 200), 125)
     rank_title(draw, cx, 420, tier["name"], color)
@@ -226,6 +231,7 @@ def render_profile(*, name, role_color, avatar, level, tier, next_tier, xp_total
         text(draw, (sx, ly + 110), str(t["min_level"]), font("Bold", 20), TXT if reached else GREY, "mm")
         label_font = fit_font(draw, t["name"].upper(), lambda s: font("Bold", s), 15, slot - 10, 10)
         text(draw, (sx, ly + 170), t["name"].upper(), label_font, t["color"] if reached else GREY, "mm")
+    corner_note(draw, width, height, stamp)
     return finish(img)
 
 
@@ -261,14 +267,13 @@ def render_leaderboard(rows, self_row, stamp):
     """Two columns (places 1-5 left, 6-10 right): Discord shows a wide picture much larger than a tall one.
     rows: list of dicts with place, name, avatar, level, tier, xp_total, share, is_self.
     self_row: the caller's row when outside the shown top (drawn full width below), else None."""
-    width, row_h, gap, top = 1600, 112, 14, 140
+    width, row_h, gap, top = 1600, 112, 14, 118
     per_column = max(1, (len(rows) + 1) // 2)
     height = top + per_column * (row_h + gap) - gap + (row_h + gap + 20 if self_row else 0) + 70
     accent = GOLD
     img = glow(Image.new("RGB", (width, height), BG), accent, (width // 2, 0), 320, 45)
     draw = ImageDraw.Draw(img)
     rank_title(draw, width // 2, 60, "Ranking poziomów", accent, size=32, wings=140)
-    text(draw, (width // 2, 104), stamp, font("Medium", 19), MUTED, "mm")
 
     col_w = (width - 80 - 24) / 2
     for i, row in enumerate(rows):
@@ -282,4 +287,5 @@ def render_leaderboard(rows, self_row, stamp):
         draw = _leader_row(img, draw, self_row, x0, y + 20, x0 + col_w, row_h)
     text(draw, (width // 2, height - 34), "/level nick: karta osoby  ·  awanse na kanale z rangami",
          font("Medium", 19), GREY, "mm")
+    corner_note(draw, width, height, stamp)
     return finish(img)

@@ -118,8 +118,7 @@ def render_ranking(columns, reset_label, stamp):
     img = lc.glow(img, VOICE, (width // 4, 60), 320, 40)
     img = lc.glow(img, MSG, (3 * width // 4, 60), 320, 40)
     draw = ImageDraw.Draw(img)
-    lc.rank_title(draw, width // 2, 56, "Ranking aktywności", TXT, size=32, wings=140)
-    text(draw, (width // 2, 100), f"{stamp}  ·  {reset_label}", font("Medium", 19), MUTED, "mm")
+    lc.rank_title(draw, width // 2, 60, "Ranking aktywności", TXT, size=32, wings=140)
     gap = 24
     col_w = (width - 80 - gap) // 2
     for i, column in enumerate(columns):
@@ -127,6 +126,7 @@ def render_ranking(columns, reset_label, stamp):
         draw = ImageDraw.Draw(img)
     text(draw, (width // 2, height - 34), "Twoje miejsce jest zaznaczone na zielono  ·  /ranking nick: karta osoby",
          font("Medium", 19), GREY, "mm")
+    lc.corner_note(draw, width, height, reset_label)
     return finish(img)
 
 
@@ -143,7 +143,6 @@ def render_user(*, name, role_color, avatar, tiles, stamp, reset_label, live=Fal
     img = lc.glow(img, MSG, (width // 2 + 160, 190), 260, 45)
     draw = ImageDraw.Draw(img)
     text(draw, (40, 44), "RANKING AKTYWNOŚCI", font("Bold", 20), MUTED, "lm")
-    text(draw, (width - 40, 44), stamp, font("SemiBold", 18), MUTED, "rm")
 
     cx, cy, r = width // 2, 205, 120
     draw.polygon(lc.hexagon(cx, cy, r + 18), fill=mix(lc.BG, color, 0.35))
@@ -160,7 +159,7 @@ def render_user(*, name, role_color, avatar, tiles, stamp, reset_label, live=Fal
         text(draw, (cx + 10, cy + r + 12), label, font("Bold", 18), lc.BG, "mm")
     nf = fit_font(draw, name, lambda s: font("Bold", s), 46, width - 160, 22)
     text(draw, (cx, 405), name, nf, role_color or TXT, "mm")
-    text(draw, (cx, 445), f"aktywność od ostatniego resetu  ·  {reset_label}", font("Medium", 19), MUTED, "mm")
+    text(draw, (cx, 445), "aktywność od ostatniego resetu", font("Medium", 19), MUTED, "mm")
 
     gap, ty, th = 24, 490, 370
     tw = (width - 80 - gap) / 2
@@ -189,6 +188,7 @@ def render_user(*, name, role_color, avatar, tiles, stamp, reset_label, live=Fal
         lv = tile["last_value"]
         text(draw, (mx, ty + 326), f"{tile['last_label']}: ", font("Medium", 17), MUTED, "mm")
         text(draw, (mx, ty + 350), lv, font("Bold", 19), GREEN if lv.startswith("Teraz") else TXT, "mm")
+    lc.corner_note(draw, width, height, reset_label)
     return finish(img)
 
 
