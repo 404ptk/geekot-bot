@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageOps
 from faceit.last_card import (
     section_title,
     result_chip,
-    BG, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, ROOT, TRACK, TXT, WIDE_W, YELLOW,
+    BG, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, RED, ROOT, TRACK, TXT, WIDE_W, YELLOW,
     fetch_image, font, nick_font, text, to_png,
 )
 from faceit.profile_card import draw_profile_panel, mix

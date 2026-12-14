@@ -1,12 +1,12 @@
 """Renders the /duety card: the player's win rate with every tracked teammate, in the /faceit style."""
 from concurrent.futures import ThreadPoolExecutor
 
-from PIL import Image, ImageDraw
+from PIL import ImageDraw
 
 from faceit.last_card import (
     section_title,
-    level_hex, result_chip,
-    BG, CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W, YELLOW,
+    result_chip,
+    CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W, YELLOW,
     atmosphere, fetch_image, finish, font, level_icon, nick_font, paste, text,
 )
 from faceit.profile_card import draw_profile_panel, mix
@@ -75,7 +75,7 @@ def draw_table(img, draw, data, avatars, x, y, width):
         color = rate_color(duo["winrate"], duo["games"], min_games)
         badge = duo.get("badge")
         paste(img, avatars.get(duo["nick"]), (x + 26, mid - 32))
-        paste(img, level_hex(duo.get("level"), 32) if duo.get("level") else None, (x + 70, mid + 4))
+        paste(img, level_icon(duo.get("level"), 30) if duo.get("level") else None, (x + 70, mid + 4))
         text(draw, (x + 110, mid - 12), duo["nick"], nick_font(36), TXT, "lm")
         sub = f"{duo['elo']} ELO" if duo.get("elo") else ""
         if duo["games"] < min_games:

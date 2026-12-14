@@ -6,7 +6,6 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 from faceit.last_card import (
-    level_hex,
     BG, CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W, YELLOW,
     fetch_image, fit_text, font, level_icon, nick_font, paste, position_for, grade, text, to_png,
 )
@@ -159,7 +158,7 @@ def draw_players(img, draw, players, avatars, x, y, width):
         if i % 2:
             draw.rectangle((x, top, x + width, top + ROW_H), fill=PANEL2)
         paste(img, avatars.get(p["nick"]), (x + 22, mid - 32))
-        badge = level_hex(p["level"], 32) if p.get("level") else None
+        badge = level_icon(p["level"], 30) if p.get("level") else None
         paste(img, badge, (x + 66, mid + 4))
         size = 36
         while size > 22 and draw.textlength(p["nick"], font=nick_font(size)) > 340:

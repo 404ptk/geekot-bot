@@ -2,7 +2,7 @@
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (
-    CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TXT, WIDE_W, YELLOW,
+    CT_COL, GREEN, LEFT_W, MUTED, PANEL, PANEL2, RED, TXT, WIDE_W, YELLOW,
     atmosphere, finish, font, nick_font, paste, text,
 )
 from faceit.profile_card import draw_profile_panel, mix
@@ -74,7 +74,7 @@ def render_analysis(data):
 
     draw.rectangle((0, 0, LEFT_W, height), fill=PANEL)
     draw_profile_panel(img, draw, data["player"], 0, 0, (LEFT_W, 420))
-    bottom = draw_summary(draw, data, 40, 478, LEFT_W - 80)
+    draw_summary(draw, data, 40, 478, LEFT_W - 80)
 
     rx = LEFT_W + 28
     tile_w = (WIDE_W - rx - 28 - GAP) // 2

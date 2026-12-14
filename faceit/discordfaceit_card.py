@@ -1,12 +1,11 @@
 """Renders the /discordfaceit card: the crew sorted by ELO, in the style of the other Faceit cards."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (
-    level_hex, result_chip,
-    CT_COL, GREEN, GREY, LEVEL_COLORS, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W,
+    result_chip,
+    GREEN, GREY, LEVEL_COLORS, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W,
     atmosphere, fetch_image, finish, font, get_flag, level_icon, nick_font, paste, text,
 )
 from faceit.profile_card import mix
@@ -89,7 +88,7 @@ def draw_table(img, draw, players, avatars, x, y, width):
 
         # avatar with level badge, nick and flag
         paste(img, avatars.get(p["nickname"]), (x + 118, mid - 38))
-        badge = level_hex(p["level"], 38) if p["level"] else None
+        badge = level_icon(p["level"], 36) if p["level"] else None
         paste(img, badge, (x + 170, mid + 6))
         nick = p["nickname"]
         size = 42

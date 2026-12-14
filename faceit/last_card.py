@@ -100,23 +100,6 @@ LEVEL_COLORS = {1: (238, 238, 238), 2: (28, 227, 0), 3: (28, 227, 0), 4: (255, 1
                 6: (255, 192, 0), 7: (255, 192, 0), 8: (255, 102, 0), 9: (255, 102, 0), 10: (254, 31, 0)}
 
 
-def corner_level_glow(img, level, box, radius=360, strength=0.65):
-    """Soft light in the level's colour spreading from the top-left corner of box (x0, y0, x1, y1)."""
-    color = LEVEL_COLORS.get(level)
-    if color is None:
-        return
-    x0, y0, x1, y1 = box
-    w, h = min(radius, x1 - x0), min(radius, y1 - y0)
-    small = 64  # draw the falloff small and scale it up: smooth and cheap
-    mask = Image.new("L", (small, small))
-    pixels = mask.load()
-    for yy in range(small):
-        for xx in range(small):
-            d = ((xx / small) ** 2 + (yy / small) ** 2) ** 0.5
-            pixels[xx, yy] = int(255 * strength * max(0.0, 1 - d) ** 2.2)
-    mask = mask.resize((w, h), Image.BICUBIC)
-    img.paste(Image.new(img.mode, (w, h), color if img.mode == "RGB" else color + (255,)), (x0, y0), mask)
-
 
 def smooth_badge(level, size, color, glow_strength=1.0, dim=1.0):
     """Level icon with an anti-aliased edge, a thin light rim and a soft coloured halo."""
@@ -154,20 +137,6 @@ def smooth_badge(level, size, color, glow_strength=1.0, dim=1.0):
 
 
 
-def paste_level_badge(img, level, xy, size, box):
-    """Level icon for the photo panels: smooth edge, a light rim and a soft halo, clipped to the panel box."""
-    color = LEVEL_COLORS.get(level)
-    if color is None:
-        paste(img, level_icon(level, size), xy)
-        return
-    badge = smooth_badge(level, size, color, glow_strength=0.75, dim=0.9)
-    pad = (badge.width - size) // 2
-    x, y = xy[0] - pad, xy[1] - pad
-    x0, y0, x1, y1 = box
-    left, top = max(0, x0 - x), max(0, y0 - y)
-    right, bottom = min(badge.width, x1 - x), min(badge.height, y1 - y)
-    badge = badge.crop((left, top, right, bottom))
-    img.paste(badge, (x + left, y + top), badge)
 
 def mix(base, color, amount):
     return tuple(int(b + (c - b) * amount) for b, c in zip(base, color))
@@ -187,19 +156,13 @@ def result_chip(draw, box, fill):
     draw.polygon(_hex_points(cx, cy, (y1 - y0) / 2 * 1.08), fill=fill)  # pointy top: narrower, keeps gaps
 
 
-def level_hex(level, size):
-    """Faceit level icon for table rows: the real Faceit level art (kept as a name for the callers)."""
-    return level_icon(level, size)
-
 
 def section_title(draw, xy, label, fnt, anchor="lm"):
-    """Section heading in the badge style: a small orange diamond, then the label with wider letter spacing."""
+    """Section heading: the label with wider letter spacing."""
     x, y = xy
     if anchor != "lm":  # top-anchored callers: move to the vertical middle of the text
         y += (fnt.getbbox("A")[3]) / 2
-    d = fnt.size * 0.22
-    draw.polygon([(x + d, y - d), (x + 2 * d, y), (x + d, y + d), (x, y)], fill=ORANGE)
-    cx = x + 2 * d + fnt.size * 0.55
+    cx = x
     for ch in label:
         text(draw, (cx, y), ch, fnt, MUTED, "lm")
         cx += draw.textlength(ch, font=fnt) + fnt.size * 0.14
@@ -478,7 +441,7 @@ def draw_team(img, draw, team, index, x, y, width):
             draw.rectangle((x, top, x + width, top + ROW_H), fill=(70, 42, 25))
         elif i % 2:
             draw.rectangle((x, top, x + width, top + ROW_H), fill=PANEL2)
-        paste(img, level_hex(row["level"], 42), (x + 19, top + 8))
+        paste(img, level_icon(row["level"], 40), (x + 20, top + 9))
         row_flag = get_flag(row.get("country"))
         if row_flag is not None:
             row_flag = row_flag.resize((36, int(36 * row_flag.height / row_flag.width)), Image.LANCZOS)
@@ -507,10 +470,26 @@ def draw_team(img, draw, team, index, x, y, width):
     return y + TEAM_H
 
 
-def draw_chips(draw, extra, x, y, width, title=True):
+def draw_chips(draw, extra, x, y, width, title=True, bottom=None):
+    """Extra stats as chips. When they all fit in one row and `bottom` leaves free height below, they become
+    full-width tiles that use that height: label on top, a bigger value under it."""
     if title:
         section_title(draw, (x + 8, y + 4), "STATYSTYKI MECZU", font("Bold", 24), "la")
         y += 46
+    gap = 12
+    one_row = sum(draw.textlength(label, font=font("Medium", 22)) + draw.textlength(value, font=font("Bold", 26)) + 44
+                  for label, value in extra) + gap * (len(extra) - 1) <= width
+    if extra and one_row and bottom is not None and bottom - y >= 96:
+        height = min(bottom - y, 150)
+        tile_w = (width - gap * (len(extra) - 1)) / len(extra)
+        value_size = 34 if height < 120 else 42
+        for i, (label, value) in enumerate(extra):
+            tx = x + i * (tile_w + gap)
+            draw.rounded_rectangle((tx, y, tx + tile_w, y + height), 12, fill=PANEL)
+            mid = tx + tile_w / 2
+            text(draw, (mid, y + height * 0.32), label, fit_text(draw, label, "Medium", 22, tile_w - 20, 16), MUTED, "mm")
+            text(draw, (mid, y + height * 0.66), value, font("Bold", value_size), TXT, "mm")
+        return y + height
     cx_, cy_ = x, y
     for label, value in extra:
         cw = int(draw.textlength(label, font=font("Medium", 22))
@@ -536,7 +515,7 @@ LEFT_W = 640
 
 def atmosphere(size, accent, rising=True, seed=5):
     """Shared card background: soft accent glows, hex grid and drifting sparks (as on the weekly card)."""
-    from faceit.level_card import glow, hex_grid, particles
+    from faceit.level_card import glow
 
     width, height = size
     bg = Image.new("RGBA", size, BG + (255,))
@@ -545,20 +524,11 @@ def atmosphere(size, accent, rising=True, seed=5):
 
 
 def finish(img, accent=None, hotspot=None):
-    """Film grain over the finished card; with an accent the glow and hex grid also show through the panels
-    of the right column, as if they were slightly translucent, plus an optional extra light at `hotspot`."""
-    from faceit.level_card import glow, hex_grid, noise
+    """Film grain over the finished card. accent/hotspot are kept for the callers; the badge style no longer
+    lights the panels."""
+    from faceit.level_card import noise
 
     out = img.convert("RGBA")
-    if False:  # the translucent hex-grid look is gone with the badge restyle
-        size = out.size
-        layer = Image.new("RGBA", size, (0, 0, 0, 0))
-        layer.alpha_composite(glow(size, (LEFT_W + (size[0] - LEFT_W) // 2, size[1] // 2), 900, accent, 0.09))
-        if hotspot is not None:
-            layer.alpha_composite(glow(size, hotspot, 420, accent, 0.18))
-        hex_grid(layer, (255, 255, 255), 7)
-        layer.paste((0, 0, 0, 0), (0, 0, LEFT_W, size[1]))  # left column stays clean
-        out.alpha_composite(layer)
     noise(out, 6)
     return to_png(out.convert("RGB"))
 
@@ -585,7 +555,7 @@ def render_card(data):
     y = draw_match_strip(img, draw, data["match"], rx, 28, rw) + 20
     for index, team in enumerate(data["teams"]):
         y = draw_team(img, draw, team, index, rx, y, rw) + 20
-    right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False)
+    right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False, bottom=left_bottom - 28)
 
     height = max(left_bottom, right_bottom + 28)
     return finish(img.crop((0, 0, WIDE_W, height)), accent, (LEFT_W + 520, 66))

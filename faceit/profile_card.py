@@ -6,10 +6,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from faceit.last_card import (
     section_title,
     result_chip,
-    BG, CT_COL, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TXT, WIDE_W,
-    avatar_panel, corner_level_glow, draw_bars, paste_level_badge, draw_chips, draw_rating, draw_result_icon, fetch_image, fit_text,
-    font, get_flag, grade, level_icon, nick_font, paste, player_metrics, position_for, text, to_png,
-    LEVEL_COLORS, fit_nick, smooth_badge,
+    BG, GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TXT, WIDE_W,
+    draw_bars, draw_chips, draw_rating, draw_result_icon, fetch_image, font, get_flag, grade, paste, player_metrics, position_for, text, LEVEL_COLORS, fit_nick, smooth_badge,
 )
 
 TABLE_ROW_H = 54
@@ -220,7 +218,7 @@ def render_profile(data):
     rx, rw = LEFT_W + 28, WIDE_W - LEFT_W - 56
     y = draw_form(draw, data["summary"], rx, 28, rw) + 20
     y = draw_match_table(img, draw, data["matches"], rx, y, rw) + 20
-    right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False)
+    right_bottom = draw_chips(draw, data["extra"], rx, y, rw, title=False, bottom=left_bottom - 28)
 
     height = max(left_bottom, right_bottom + 28)
     return finish(img.crop((0, 0, WIDE_W, height)), accent)

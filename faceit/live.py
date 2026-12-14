@@ -215,8 +215,8 @@ def _streak(outcomes: List[str]) -> Tuple[int, str]:
 def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.BytesIO:
     """Render FACEIT LIVE ranking in the same style as /last, /faceit and the weekly summary."""
     import faceit_utils as fu
-    from faceit.last_card import (BG, CT_COL, GREEN, GREY, MUTED, ORANGE, PANEL, PANEL2, RED, TXT,
-                                  font, level_hex, nick_font, paste, result_chip, text, to_png)
+    from faceit.last_card import (BG, GREEN, GREY, MUTED, PANEL, PANEL2, RED, TXT,
+                                  font, level_icon, nick_font, paste, result_chip, text, to_png)
     from faceit.weekly_card import FACEIT_LOGO, draw_icon, mix
 
     if player_stats is None:
@@ -287,7 +287,7 @@ def build_faceit_live_image(player_stats: Optional[List[dict]] = None) -> io.Byt
             size -= 2
         text(draw, (col_player + 96, mid), nick, nick_font(size), place_color or TXT, "lm")
 
-        paste(img, level_hex(int(player.get("level") or 0), 84), (col_level - 42, mid - 42))
+        paste(img, level_icon(int(player.get("level") or 0), 84), (col_level - 42, mid - 42))
         text(draw, (col_elo, mid), str(player.get("elo") or 0), font("Bold", 46), TXT, "mm")
 
         start = daily_map.get(str(player.get("tracked_nickname") or "").lower())

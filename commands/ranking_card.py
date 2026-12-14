@@ -1,5 +1,5 @@
 """/ranking cards (server activity: voice time and messages) in the badge style of the level cards."""
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw
 
 from faceit.last_card import GREEN, GREY, MUTED, TXT, finish, font, text
 from faceit.profile_card import mix
@@ -190,13 +190,3 @@ def render_user(*, name, role_color, avatar, tiles, stamp, reset_label, live=Fal
         text(draw, (mx, ty + 350), lv, font("Bold", 19), GREEN if lv.startswith("Teraz") else TXT, "mm")
     lc.corner_note(draw, width, height, reset_label)
     return finish(img)
-
-
-def circle_from(image, size=256):
-    """RGBA circle from any PIL image (for the ranking avatars)."""
-    image = ImageOps.fit(image.convert("RGB"), (size, size), Image.LANCZOS)
-    mask = Image.new("L", (size * 4, size * 4), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
-    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    out.paste(image, (0, 0), mask.resize((size, size), Image.LANCZOS))
-    return out

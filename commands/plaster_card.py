@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from PIL import Image, ImageDraw
 
 from faceit.last_card import (
-    GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, PANEL2, RED, TRACK, TXT, WIDE_W, YELLOW,
+    GREEN, GREY, LEFT_W, MUTED, ORANGE, PANEL, RED, TRACK, TXT, WIDE_W, YELLOW,
     atmosphere, avatar_panel, finish, font, nick_font, text,
 )
 from faceit.profile_card import mix
