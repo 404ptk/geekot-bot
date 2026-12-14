@@ -28,6 +28,8 @@ MESSAGE_XP = (17, 27)          # random per message
 MESSAGE_COOLDOWN = 60          # seconds: at most one rewarded message per minute (anti-spam)
 VOICE_XP_PER_MINUTE = 10       # same rules as /ranking: unmuted, at least 2 active people
 TOP_N = 10
+ANNOUNCE_EVERY = 5             # below ANNOUNCE_ALL_FROM: level-up card only at LVL 5, 10, 15, 20
+ANNOUNCE_ALL_FROM = 25         # from this level on every level gets a card (one level takes ~7 h+ of voice)
 
 # Ranks by level, no Discord roles for now (display only).
 TIERS = [
@@ -183,13 +185,12 @@ def _stamp() -> str:
 
 def build_levelup_image(name: str, avatar_raw: Optional[bytes], old_level: int, new_level: int, xp: float) -> io.BytesIO:
     from commands.levels_card import render_levelup
-    from commands.ranking_card import circle_from
 
     level, into, needed = level_from_xp(xp)
     avatar = _open_avatar(avatar_raw)
     tier = tier_for(level)
     crossed = tier_for(old_level)["name"] != tier["name"]
-    png = render_levelup(name=name, avatar=circle_from(avatar) if avatar else None, old_level=old_level,
+    png = render_levelup(name=name, avatar=avatar, old_level=old_level,
                          level=level, tier=tier, new_tier=tier if crossed else None, xp_into=into, xp_needed=needed)
     return io.BytesIO(png)
 
@@ -258,6 +259,10 @@ async def announce_levelups():
         return
     document = load_levels()
     for uid, (old, new) in merged.items():
+        # low levels come fast: announce them only every ANNOUNCE_EVERY levels (rank thresholds are multiples
+        # of it), from ANNOUNCE_ALL_FROM on every level
+        if new < ANNOUNCE_ALL_FROM and new // ANNOUNCE_EVERY == old // ANNOUNCE_EVERY:
+            continue
         member = guild.get_member(uid)
         if member is None or member.bot:
             continue
